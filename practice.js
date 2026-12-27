@@ -48,7 +48,7 @@ function practiceDrawMannequin(world) {
     const p=world[index]; if (!p) return null;
     const x=p.x-root.x,z=p.z-root.z, rx=x*Math.cos(yaw)-z*Math.sin(yaw), rz=x*Math.sin(yaw)+z*Math.cos(yaw);
     const perspective=2.5/(2.5+rz);
-    return {x:w/2+rx*290*perspective,y:h*.58+(p.y-root.y)*290*perspective,z:rz};
+    return {x:w/2+rx*210*perspective,y:h*.5+(p.y-root.y)*210*perspective,z:rz};
   };
   const segments=practiceBones.map(([a,b])=>({a:project(a),b:project(b),depth:(project(a)?.z+project(b)?.z)/2,arm:[13,14,15,16].includes(a)||[13,14,15,16].includes(b)})).filter(segment=>segment.a&&segment.b).sort((a,b)=>b.depth-a.depth);
   for (const item of segments) {
