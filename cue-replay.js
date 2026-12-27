@@ -46,7 +46,14 @@ function cueReplayMeasurementRows(frame,previous,data){
     const a=[world[12].x-world[11].x,world[12].z-world[11].z],b=[world[24].x-world[23].x,world[24].z-world[23].z];
     if(Math.hypot(...a)>.01&&Math.hypot(...b)>.01)separation=Math.abs(Math.atan2(a[0]*b[1]-a[1]*b[0],a[0]*b[0]+a[1]*b[1]))*180/Math.PI;
   }
-  rows.push(['Trunk tilt',tilt,'°'],['Shoulder–hip separation',separation,'°'],['Throwing elbow velocity',velocity,'°/s'],['Wrist speed',speed,data.fencing?' m/s':' torso/s']);
+  rows.push(['Trunk tilt',tilt,'°'],['Shoulder–hip separation',separation,'°'],['Throwing elbow velocity',velocity,'°/s'],['Wrist speed',speed,' m/s']);
+  if(!data.fencing)return rows.map(([label,,unit])=>[label,null,label==='Wrist speed'?' m/s':unit]);
+  const names=data.trial.motionFencing.names,side=(data.trial.throwingHand||'right');
+  const point=name=>frame?.detected&&!frame.interpolated?frame.joints?.[jointIndex(names,name)]:null;
+  const wrist=point(side+'_wrist'),pelvis=point('pelvis'),leftFoot=point('left_ankle'),rightFoot=point('right_ankle');
+  const initial=data.frames?.find(f=>f.detected&&!f.interpolated)?.joints?.[jointIndex(names,'pelvis')];
+  const valid=p=>Array.isArray(p)&&p.length>=3&&p.slice(0,3).every(Number.isFinite);
+  rows.push(['Wrist height',valid(wrist)?wrist[1]:null,' m'],['Pelvis height',valid(pelvis)?pelvis[1]:null,' m'],['Pelvis displacement',valid(pelvis)&&valid(initial)?Math.hypot(...pelvis.map((v,i)=>v-initial[i])):null,' m'],['Foot separation',valid(leftFoot)&&valid(rightFoot)?Math.hypot(leftFoot[0]-rightFoot[0],leftFoot[2]-rightFoot[2]):null,' m']);
   return rows;
 }
 function cueReplayDraw(){
@@ -81,7 +88,7 @@ function cueReplayRefresh(){
   }
   const data=cueReplayData(),has3d=data.fencing||data.frames.some(f=>f.world);
   if(old!==cueReplayId){cueReplayPause();cueReplayTime=data.frames[0]?.time||0;}
-  $('cue-replay-source').textContent=data.fencing?'FencingAI 3D · meters · recorded trial':has3d?'Local estimated 3D · hip-centered · camera-dependent':data.trial?'No 3D pose yet for this trial.':'Load a throw to start.';
+  $('cue-replay-source').textContent=data.fencing?'FencingAI 3D · meters · recorded trial':has3d?'Local mannequin preview · run FencingAI 3D for measurements in standard units':data.trial?'No 3D pose yet for this trial.':'Load a throw to start.';
   for(const id of ['play','back','forward','timeline'])$('cue-replay-'+id).disabled=!has3d;
   $('cue-replay-release').disabled=!has3d||!Number.isFinite(data.trial?.events?.['ball-release']);
   $('cue-replay-analyze').disabled=!data.trial||analysisBusy;
@@ -114,7 +121,7 @@ $('cue-replay-analyze').addEventListener('click',()=>{
   const trial=cueReplayTrial();if(!trial||analysisBusy)return;
   cueReplayPause();
   if(trial.id!==activeTrialId){switchingTrialId=trial.id;pendingSource=trial.source;loadVideo(trial.file);}
-  activateWorkspaceTab('motion');notify('Track this trial to capture local 3D pose, or choose FencingAI 3D for online analysis.');
+  activateWorkspaceTab('fencing');notify('Choose the athlete and preview cost before submitting this trial to FencingAI.');
 });
 document.addEventListener('throwlab:tab-changed',event=>{if(event.detail.name==='cue')cueReplayRefresh();else cueReplayPause();});
 document.addEventListener('throwlab:trials-changed',cueReplayRefresh);

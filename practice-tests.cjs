@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const elements=new Map();
-const fake=()=>({textContent:'',innerHTML:'',value:'0',disabled:false,hidden:false,style:{},classList:{add(){},remove(){}},addEventListener(){},replaceChildren(){this.children=[]},append(...items){(this.children??=[]).push(...items)},getContext(){return ctx},getTracks(){return[]},pause(){},load(){},scrollIntoView(){}});
+const fake=()=>({textContent:'',innerHTML:'',value:'0',disabled:false,hidden:false,style:{},classList:{add(){},remove(){}},addEventListener(){},setAttribute(){},replaceChildren(){this.children=[]},append(...items){(this.children??=[]).push(...items)},getContext(){return ctx},getTracks(){return[]},pause(){},load(){},scrollIntoView(){}});
 const ctx={clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},fillText(){},ellipse(){},closePath(){}};
 const $=id=>{if(!elements.has(id))elements.set(id,fake());return elements.get(id)};
 $('practice-canvas').width=640;$('practice-canvas').height=450;$('practice-replay-canvas').width=640;$('practice-replay-canvas').height=450;$('hand-select').value='right';
@@ -35,6 +35,27 @@ assert.equal(award('2026-12-31','a'),null);
 reward=award('2026-12-31','b');assert.equal(reward.earned,100);assert.equal(reward.progress.streak,1);scope.prior=reward.progress;
 reward=award('2027-01-01','c');assert.equal(reward.progress.streak,2);scope.prior=reward.progress;
 reward=award('2027-01-03','d');assert.equal(reward.progress.streak,1);assert.equal(reward.progress.best,2);assert.equal(reward.progress.points,475);
+// Actual exercise geometry, including a clearer left side, must count full cycles.
+vm.runInContext('practiceBodyweightMetrics=practiceMetricsOriginal;practiceReps=[];practiceExerciseSide=null;practiceStage="waiting";practiceReady=false;practiceLastGoodTime=null',scope);
+function exercisePose(kind,bottom){
+ const w=Array.from({length:33},()=>({x:0,y:0,z:0}));
+ for(const [shoulder,elbow,wrist,hip,knee,ankle,z] of [[11,13,15,23,25,27,-.1],[12,14,16,24,26,28,.1]]){
+  if(kind==='pushup'){
+   w[shoulder]={x:-.4,y:bottom?-.12:-.3,z};w[elbow]={x:bottom?-.25:-.4,y:bottom?-.12:-.15,z};w[wrist]={x:-.4,y:0,z};w[hip]={x:0,y:bottom?-.12:-.3,z};w[knee]={x:.4,y:-.1,z};w[ankle]={x:.8,y:0,z};
+  }else{w[shoulder]={x:bottom?-.4:0,y:bottom?-.2:-.7,z};w[hip]={x:bottom?-.4:0,y:bottom?.3:-.2,z};w[knee]={x:0,y:.3,z};w[ankle]={x:0,y:.8,z};}
+ }
+ return w;
+}
+for(const kind of ['pushup','squat']){
+ scope.kind=kind;vm.runInContext('practiceExercise=kind;practiceReps=[];practiceStage="waiting";practiceReady=false;practiceLastGoodTime=null',scope);
+ let t=0;
+ for(let rep=0;rep<5;rep++)for(const bottom of [false,true,true,false]){
+  scope.world=exercisePose(kind,bottom);scope.image=Array.from({length:33},(_,i)=>({visibility:i%2===0?.3:.95}));scope.seconds=t+=.2;
+  vm.runInContext('practiceHandleExercise(world,image,seconds)',scope);
+ }
+ assert.equal(vm.runInContext('practiceReps.length',scope),5,kind+' counted reps');assert.equal(vm.runInContext('practiceExerciseSide',scope),1);
+}
+console.log('PASS: real joint geometry counts five squats and push-ups using the visible side');
 // Throw detector rejects isolated bends, lowered-arm curls and tracking gaps.
 vm.runInContext("practiceExercise='throw';practiceReps=[];practiceLastRepAt=-Infinity;practiceResetThrow()",scope);
 function throwFrame(time,angle,{elevation=90,speed=2,x=0,confidence=.95}={}){
@@ -48,6 +69,15 @@ throwFrame(2,90);throwFrame(2.05,90,{confidence:.3});throwFrame(2.2,160,{x:.6});
 vm.runInContext('practiceResetThrow()',scope);
 for(let i=0;i<5;i++){let t=4+i*2;throwFrame(t,90);throwFrame(t+.04,95,{x:.03});throwFrame(t+.09,120,{x:.2});throwFrame(t+.17,160,{x:.6});}
 assert.equal(vm.runInContext('practiceReps.length',scope),5);
+// The renderer preserves horizontal push-up posture and anchors the support plane.
+scope.pushupWorld=Array.from({length:33},()=>({x:0,y:-.3,z:0}));
+for(const [i,x,y,z] of [[0,-.65,-.3,0],[11,-.4,-.3,-.15],[12,-.4,-.3,.15],[13,-.4,-.15,-.15],[14,-.4,-.15,.15],[15,-.4,0,-.15],[16,-.4,0,.15],[19,-.4,0,-.15],[20,-.4,0,.15],[23,0,-.3,-.1],[24,0,-.3,.1],[25,.4,-.15,-.1],[26,.4,-.15,.1],[27,.8,0,-.1],[28,.8,0,.1],[31,.85,0,-.1],[32,.85,0,.1]])scope.pushupWorld[i]={x,y,z};
+const geometry=vm.runInContext('mannequinGeometry(pushupWorld,640,450,0)',scope);
+const shoulder=geometry.project(12),hip=geometry.project(24);
+assert(Math.abs(shoulder.x-hip.x)>4*Math.abs(shoulder.y-hip.y));assert(Math.abs(geometry.floorY-.035)<.00001);
+vm.runInContext('practiceDrawMannequin(pushupWorld)',scope);
+assert.equal(scope.pushupWorld[12].y,-.3); // Renderer never rewrites measured pose.
+console.log('PASS: horizontal push-up posture and shared support plane');
 // Smooth rotation must converge without overshoot and be frame-rate independent.
 let yaw60=0,yaw120=0;
 for(let n=0;n<60;n++){scope.current=yaw60;scope.dt=1000/60;yaw60=vm.runInContext('mannequinEase(current,90,dt)',scope);assert(yaw60<=90);}
@@ -79,6 +109,15 @@ $('practice-zoom').value='2';const zooming=$('practice-zoom').oninput();$('pract
 assert.equal(actualZoom,4);assert.equal($('practice-zoom').value,4);assert.equal(zoomCalls.length,2);
 zoomTrack.getCapabilities=()=>({});vm.runInContext("configureCameraZoom(zoomStream,'record')",scope);assert.equal($('record-zoom').disabled,true);
 console.log('PASS: multi-frame throws, false-count gates, hardware zoom coalescing and limits');
+// Standard wrist speed is the distance between FencingAI meter coordinates / seconds.
+const fencingCode=fs.readFileSync(require('path').join(__dirname,'fencingai.js'),'utf8');
+vm.runInContext(fencingCode.slice(fencingCode.indexOf('function jointIndex('),fencingCode.indexOf('function importFencingResult(')),scope);
+scope.names=['right_shoulder','right_elbow','right_wrist','right_hip'];
+scope.oldFrame={time:0,detected:true,joints:[[0,1,0],[0,0,0],[1,0,0],[0,-1,0]]};
+scope.newFrame={time:.1,detected:true,joints:[[0,1,0],[0,0,0],[1.1,0,0],[0,-1,0]]};
+const metric=vm.runInContext('fencingMetrics(newFrame,oldFrame,names)',scope);assert(Math.abs(metric.speed-1)<1e-10);assert.equal(metric.elbow,90);
+scope.newFrame.interpolated=true;assert.equal(vm.runInContext('fencingMetrics(newFrame,oldFrame,names).speed',scope),null);
+console.log('PASS: FencingAI meter/second calculations and interpolation exclusion');
 console.log('PASS: rotation easing, cue 3D validity, camera facing/fallback/denial');
 console.log('PASS: rewards, duplicate guard, same-day bonus, year boundary, streak reset; immediate track stop; recorder timeout; cancel pending camera; complete reps; occlusion reset; exercise summary');
 })().catch(e=>{console.error(e);process.exitCode=1});

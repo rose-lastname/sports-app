@@ -3,6 +3,7 @@ state.motionLocal = { frames: [], skipped: 0, complete: false };
 state.motionFencing = null;
 state.motionSource = 'local';
 
+const standardizedLocalFrames=new WeakSet();
 let motionScan = null;
 let replayCallback = null;
 let lastChartDraw = 0;
@@ -54,11 +55,14 @@ function localMetrics(pose, previous, time) {
       speed = Math.round(Math.hypot(x, y) / torsoLength / dt * 10) / 10;
     }
   }
-  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed, separation };
+  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed:null, relativeSpeed:speed, separation };
 }
 
 function motionFrames() {
-  return state.motionSource === 'fencing' ? (state.motionFencing?.frames || []) : state.motionLocal.frames;
+  if(state.motionSource==='fencing')return state.motionFencing?.frames||[];
+  const frames=state.motionLocal.frames;
+  if(!standardizedLocalFrames.has(frames)){for(const frame of frames){if(Number.isFinite(frame.speed))frame.relativeSpeed=frame.speed;frame.speed=null;}standardizedLocalFrames.add(frames);}
+  return frames;
 }
 
 function nearestMotionFrame(frames, time) {
@@ -71,8 +75,8 @@ function nearestMotionFrame(frames, time) {
   return Math.abs(nearest.time - time) <= Math.max(0.07, interval * 0.6) ? nearest : null;
 }
 
-function motionUnit() { return state.motionSource === 'fencing' ? 'm/s · 3D' : 'torso lengths/s · 2D'; }
-function metricText(value, metric) { return value == null || !Number.isFinite(value) ? '—' : `${Number.isInteger(value) ? value : value.toFixed(1)}${metric === 'speed' ? (state.motionSource === 'fencing' ? ' m/s' : ' torso/s') : '°'}`; }
+function motionUnit() { return state.motionSource === 'fencing' ? 'm/s · 3D' : 'm/s · requires FencingAI'; }
+function metricText(value, metric) { return value == null || !Number.isFinite(value) ? '—' : `${Number.isInteger(value) ? value : value.toFixed(1)}${metric === 'speed' ? ' m/s' : '°'}`; }
 
 function buildReviewMoments(frames) {
   if (!frames.length || (state.motionSource === 'local' && !state.motionLocal.complete)) return [];
@@ -130,6 +134,7 @@ function renderReviewMoments(frames) {
 
 function renderMovementAssessment(frames) {
   const box = $('motion-assessment');
+  if(state.motionSource!=='fencing'){box.textContent='Local pose preview only. Run FencingAI 3D for standard-unit recorded measurements and movement review.';return;}
   const measured = frames.filter(frame => frame.detected && !frame.interpolated);
   const angles = measured.map(frame => frame.elbow).filter(Number.isFinite);
   const speeds = measured.map(frame => frame.speed).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
@@ -161,7 +166,7 @@ function renderMotionSummary() {
   $('motion-frame-count').textContent = frames.length ? frames.length.toLocaleString() : '—';
   $('motion-peak-speed').textContent = speedValues.length ? speedValues.reduce((max, value) => Math.max(max, value), 0).toFixed(1) : '—';
   $('motion-speed-unit').textContent = motionUnit();
-  $('motion-elbow-range').textContent = elbowValues.length ? `${elbowValues.reduce((min, value) => Math.min(min, value), Infinity)}–${elbowValues.reduce((max, value) => Math.max(max, value), -Infinity)}°` : '—';
+  $('motion-elbow-range').textContent = elbowValues.length ? `${elbowValues.reduce((min, value) => Math.min(min, value), Infinity).toFixed(1)}–${elbowValues.reduce((max, value) => Math.max(max, value), -Infinity).toFixed(1)}°` : '—';
   $('motion-pose-coverage').textContent = frames.length ? `${Math.round(detected / frames.length * 100)}%` : '—';
   $('play-analysis-btn').disabled = !state.file || !frames.length || Boolean(motionScan);
   $('motion-source-switch').classList.toggle('hidden', !(state.motionLocal.frames.length && state.motionFencing?.frames.length));
@@ -233,7 +238,7 @@ function renderMotionAt(time) {
     if (frame?.detected) {
       $('video-elbow').textContent = metricText(frame.elbow, 'elbow');
       $('video-speed').textContent = metricText(frame.speed, 'speed');
-      $('video-speed-source').textContent = state.motionSource === 'fencing' ? '3D wrist speed · not ball speed' : '2D body-scaled estimate · not ball speed';
+      $('video-speed-source').textContent = state.motionSource === 'fencing' ? '3D wrist speed · not ball speed' : 'Run FencingAI for wrist speed in m/s';
     }
   }
   if (performance.now() - lastChartDraw > 120) { lastChartDraw = performance.now(); drawMotionChart(); }
@@ -276,7 +281,7 @@ function stopMotionScan(reason = 'stopped') {
 
 async function scanFullVideo() {
   if (analysisBusy) { notify('Finish the current analysis first.'); return; }
-  if (!state.file || video.readyState < 2 || !Number.isFinite(video.duration) || video.duration <= 0) { notify('Load a playable video first.'); return; }
+  if (!state.file || video.readyState < 2 || knownVideoDuration() <= 0) { notify('Load a playable video first.'); return; }
   if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) { $('scan-status').textContent = 'This browser cannot scan presented frames. Try a current Chrome, Edge, Firefox, or Safari.'; return; }
   analysisBusy = true;
   const run = analysisRun;
@@ -332,8 +337,8 @@ async function scanFullVideo() {
             state.pose = pose ? { time: video.currentTime, landmarks: pose } : null;
             drawPose();
             if (frames.length % 6 === 0) {
-              $('scan-status').textContent = `Scanning ${timecode(time)} / ${timecode(video.duration)} · ${frames.length} frames measured`;
-              $('scan-progress-fill').style.width = `${Math.min(100, time / video.duration * 100)}%`;
+              $('scan-status').textContent = `Scanning ${timecode(time)} / ${timecode(knownVideoDuration())} · ${frames.length} frames measured`;
+              $('scan-progress-fill').style.width = `${Math.min(100, time / knownVideoDuration() * 100)}%`;
               if (frames.length % 30 === 0) renderMotionSummary();
             }
           }
@@ -390,7 +395,7 @@ function refreshMotionMeasurements() {
 
 function exportMotionData() {
   const frames = motionFrames();
-  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, reviewMoments: reviewMoments.map(moment => ({ timeSeconds: moment.time, title: moment.title, detail: moment.detail, kind: moment.kind })), frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, interpolated: Boolean(frame.interpolated), elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, shoulderHipSeparationDegrees: frame.separation, wristSpeed: frame.speed })) } : null;
+  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, reviewMoments: reviewMoments.map(moment => ({ timeSeconds: moment.time, title: moment.title, detail: moment.detail, kind: moment.kind })), frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, interpolated: Boolean(frame.interpolated), elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, shoulderHipSeparationDegrees: frame.separation, wristSpeed: frame.speed, jointPositionsMeters: state.motionSource==='fencing'?frame.joints:undefined })) } : null;
 }
 
 $('scan-video-btn').addEventListener('click', scanFullVideo);

@@ -211,10 +211,22 @@ function markEvent(id) {
   renderEvents(); saveReview(); snapshotActiveTrial();
   notify(`${THROW_EVENTS.find(item => item.id === id)?.label || 'Event'} marked.`);
 }
-function jumpEvent(id) {
-  const time = state.events?.[id];
-  if (!Number.isFinite(time)) { markEvent(id); return; }
-  video.pause(); video.currentTime = time;
+let eventSeekGeneration=0;
+async function jumpEvent(id) {
+  if(!state.file||analysisBusy){notify('Finish the current recording or analysis before jumping to an event.');return;}
+  const time=state.events?.[id];
+  if(!Number.isFinite(time)){markEvent(id);return;}
+  const generation=++eventSeekGeneration;
+  if(typeof cueReplayPause==='function')cueReplayPause();
+  video.pause();activateWorkspaceTab(motionFrames().length?'motion':'review');
+  state.points=[];drawAngle();
+  try{
+    await seekToFrame(time);
+    if(generation!==eventSeekGeneration)return;
+    lastRenderedFrameKey='';renderMotionAt(video.currentTime);drawTelemetryCharts();
+    video.scrollIntoView({behavior:'smooth',block:'center'});
+    notify(`${THROW_EVENTS.find(item=>item.id===id)?.label||'Event'} · ${timecode(video.currentTime)}`);
+  }catch(_){notify('Could not load that event frame. Try the timestamp again.');}
 }
 $('event-list').addEventListener('click', event => {
   const mark = event.target.closest('[data-event-mark]');
@@ -344,7 +356,7 @@ function drawTelemetryCanvas(canvas, rows, labels) {
 function drawTelemetryCharts() {
   const frames = motionFrames();
   const rows = frames.length ? angularVelocityFrames(frames) : [];
-  $('velocity-unit').textContent = state.motionSource === 'fencing' ? '3D m/s' : '2D torso/s';
+  $('velocity-unit').textContent = state.motionSource === 'fencing' ? '3D m/s' : 'm/s · FencingAI required';
   $('separation-unit').textContent = state.motionSource === 'fencing' ? '3D horizontal °' : '2D projected °';
   drawTelemetryCanvas($('velocity-chart'), rows, [{ key: 'speed', color: '#f1df9b', zero: true }, { key: 'angular', color: '#e06b66' }]);
   drawTelemetryCanvas($('rotation-chart'), rows, [{ key: 'torso', color: '#f1df9b', zero: true }, { key: 'separation', color: '#e06b66', zero: true }]);
@@ -374,7 +386,7 @@ $('export-csv-btn').addEventListener('click', () => {
   if (!frames.length) { notify('Scan or import analysis before exporting CSV.'); return; }
   const angular = angularVelocityFrames(frames);
   const escape = value => value == null ? '' : String(value);
-  const header = 'timeSeconds,poseDetected,interpolated,elbowDegrees,shoulderDegrees,elbowAngularVelocityDegPerSec,torsoTiltDegrees,shoulderHipSeparationDegrees,wristSpeed';
+  const header = 'timeSeconds,poseDetected,interpolated,elbowDegrees,shoulderDegrees,elbowAngularVelocityDegPerSec,torsoTiltDegrees,shoulderHipSeparationDegrees,wristSpeedMetersPerSecond';
   const rows = frames.map((frame, index) => [frame.time, frame.detected, Boolean(frame.interpolated), frame.elbow, frame.shoulder, angular[index].angular, frame.torso, frame.separation, frame.speed].map(escape).join(','));
   downloadBlob(new Blob([[header, ...rows].join('\n')], { type: 'text/csv' }), 'throwlab-telemetry.csv');
   notify('Telemetry exported as CSV.');

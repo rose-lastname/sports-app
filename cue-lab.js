@@ -21,7 +21,7 @@ function cueMedian(values) {
 }
 function cueNumber(value, digits = 0) { return Number.isFinite(value) ? value.toFixed(digits) : '—'; }
 function cueAssignment(trial) { return cueSession.assignments[trial.id] || { group: '', target: '', radar: '' }; }
-function cueFrames(trial) { return trial.motionLocal?.frames || []; }
+function cueFrames(trial) { return trial.motionFencing?.frames || []; }
 function cueCoverage(trial) {
   const frames = cueFrames(trial);
   return frames.length ? frames.filter(frame => frame.detected && !frame.interpolated).length / frames.length : null;
@@ -159,7 +159,7 @@ function cueRender() {
   if (hands.size > 1) warnings.push('Throwing hands differ. Compare the same athlete and hand.');
   if (named.size > 1) warnings.push('Thrower names differ. Cue Lab is designed for one athlete at a time.');
   if (selected.some(trial => trial.source?.id?.startsWith('mixkit-'))) warnings.push('Example clips are test footage; use your own before/after throws for a real cue experiment.');
-  if (missingScan) warnings.push('Scan each assigned clip in Motion & coaching.');
+  if (missingScan) warnings.push('Run FencingAI 3D for each assigned clip. Comparisons use the same 3D measurement source.');
   if (poorCoverage) warnings.push('At least one clip has under 70% pose coverage. Refilm it before trusting angle changes.');
   if (missingRelease) warnings.push('Mark Ball Release on each assigned clip for aligned measurements.');
   $('cue-quality').replaceChildren(...warnings.map(message => { const p = document.createElement('p'); p.textContent = message; return p; }));
@@ -168,7 +168,7 @@ function cueRender() {
   if (!baseline.length || !after.length) { results.textContent = ''; cueDrawChart([], [], false); return; }
   const a = cueGroupSummary(baseline), b = cueGroupSummary(after);
   const target = a.scored && b.scored ? `${a.hits}/${a.scored} → ${b.hits}/${b.scored}` : 'Enter hits and misses';
-  results.innerHTML = `<div class="cue-result cue-outcome"><span>TARGET HITS</span><b>${target}</b><small>Coach-scored outcome</small></div>${cueMetric('RADAR SPEED', a.radar, b.radar, ' mph', 1)}${pauseJointComparison ? '<div class="cue-guard">Joint comparison is paused. Check camera setup, pose coverage, scan, and release marks above.</div>' : `${cueMetric('ELBOW AT RELEASE', a.elbow, b.elbow, '°')}${cueMetric('STRIDE → RELEASE', a.strideToRelease, b.strideToRelease, ' s', 2)}${cueMetric('WRIST AT RELEASE', a.speed, b.speed, ' torso/s', 1)}`}`;
+  results.innerHTML = `<div class="cue-result cue-outcome"><span>TARGET HITS</span><b>${target}</b><small>Coach-scored outcome</small></div>${cueMetric('RADAR SPEED', a.radar, b.radar, ' mph', 1)}${pauseJointComparison ? '<div class="cue-guard">Joint comparison is paused. Check camera setup, pose coverage, scan, and release marks above.</div>' : `${cueMetric('ELBOW AT RELEASE', a.elbow, b.elbow, '°')}${cueMetric('STRIDE → RELEASE', a.strideToRelease, b.strideToRelease, ' s', 2)}${cueMetric('WRIST AT RELEASE', a.speed, b.speed, ' m/s', 1)}`}`;
   cueDrawChart(baseline, after, !pauseJointComparison);
 }
 function cueScheduleRender() {
@@ -220,7 +220,7 @@ $('cue-export').addEventListener('click', () => {
     row('Radar ball speed (coach entered)', a.radar, b.radar, ' mph', 1),
     row('Elbow at manually marked release', jointPaused ? null : a.elbow, jointPaused ? null : b.elbow, '°'),
     row('Stride to release', jointPaused ? null : a.strideToRelease, jointPaused ? null : b.strideToRelease, ' s', 2),
-    row('2D wrist speed at release', jointPaused ? null : a.speed, jointPaused ? null : b.speed, ' torso/s', 1),
+    row('FencingAI wrist speed at release', jointPaused ? null : a.speed, jointPaused ? null : b.speed, ' m/s', 1),
     '',
     '## Trial evidence',
     ...selected.map(trial => {

@@ -66,6 +66,7 @@ function activateWorkspaceTab(name, focusTab = false) {
   }
   $('workspace-grid').classList.toggle('wide-video', name !== 'review');
   $('workspace-grid').classList.toggle('practice-mode', name === 'practice');
+  $('workspace-grid').classList.toggle('review-mode',name==='review');
   for (const link of document.querySelectorAll('.side-nav a')) {
     const target = link.getAttribute('href');
     const belongs = name === 'review' ? target === '#review' : `#${WORKSPACE_TABS[name]}` === target;
@@ -233,10 +234,11 @@ function removeVideo() {
   document.dispatchEvent(new Event('throwlab:video-removed'));
 }
 
+function knownVideoDuration(){return Number.isFinite(video.duration)&&video.duration>0?video.duration:Number(state.source?.duration||state.practiceDuration)||0;}
 function syncPlayer() {
   $('current-time').textContent = timecode(video.currentTime);
-  $('duration').textContent = timecode(video.duration);
-  $('timeline').value = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.currentTime / video.duration * 1000) : 0;
+  $('duration').textContent = timecode(knownVideoDuration());
+  $('timeline').value = knownVideoDuration() > 0 ? Math.round(video.currentTime / knownVideoDuration() * 1000) : 0;
   $('play-btn').textContent = video.paused ? '▶' : 'Ⅱ';
   $('play-btn').setAttribute('aria-label', video.paused ? 'Play video' : 'Pause video');
   drawPose();
@@ -381,7 +383,7 @@ function frameThumbnail(landmarks) {
 
 function seekToFrame(time) {
   return new Promise((resolve, reject) => {
-    const target = Math.max(0, Math.min(time, Math.max(0, video.duration - 0.001)));
+    const target = Math.max(0, Math.min(time, Math.max(0, knownVideoDuration() - 0.001)));
     if (!video.seeking && Math.abs(video.currentTime - target) < 0.002 && video.readyState >= 2) { resolve(); return; }
     const cleanup = () => { clearTimeout(timeout); video.removeEventListener('seeked', done); video.removeEventListener('error', failed); };
     const done = () => { cleanup(); resolve(); };
@@ -490,7 +492,7 @@ stage.addEventListener('drop', event => { pendingSource = null; loadVideo(event.
 $('play-btn').addEventListener('click', () => video.paused ? video.play().catch(() => notify('This video could not be played.')) : video.pause());
 $('back-btn').addEventListener('click', () => stepVideoFrames(-1));
 $('forward-btn').addEventListener('click', () => stepVideoFrames(1));
-$('timeline').addEventListener('input', event => { video.currentTime = Number(event.target.value) / 1000 * (video.duration || 0); });
+$('timeline').addEventListener('input', event => { video.currentTime = Number(event.target.value) / 1000 * knownVideoDuration(); });
 for (const name of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'seeked']) video.addEventListener(name, syncPlayer);
 $('playback-speed').addEventListener('change', () => {
   const rate = Number($('playback-speed').value);
@@ -527,6 +529,7 @@ let cameraFacing = 'user';
 let recorder = null;
 let recordedChunks = [];
 let useRecording = false;
+let recordingStartedAt=0;
 let cameraOpenId = 0;
 
 async function openRecorder() {
@@ -576,15 +579,17 @@ function startRecording() {
   try { recorder = new MediaRecorder(cameraStream, mimeType ? { mimeType } : undefined); }
   catch (_) { notify('This browser cannot record video in a supported format.'); return; }
   recordedChunks = [];
+  recordingStartedAt=performance.now();
   useRecording = true;
   recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
   recorder.onstop = () => {
     if (useRecording && recordedChunks.length) {
-      pendingSource = null;
+      pendingSource = {id:'recording',title:'Recorded throw',duration:Math.max(.1,(performance.now()-recordingStartedAt)/1000)};
       const type = recorder.mimeType || 'video/webm';
       const extension = type.includes('mp4') ? 'mp4' : 'webm';
       const file = new File(recordedChunks, `my-throw-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`, { type });
       loadVideo(file);
+      if(typeof queueRecordedAnalysis==='function')queueRecordedAnalysis(file);
     } else if (useRecording) {
       notify('Recording was too short. Try again.');
     }

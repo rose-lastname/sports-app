@@ -15,12 +15,18 @@ const PRACTICE_EXERCISES = {
   squat: {name:'Bodyweight squat', joint:'knee', hint:'Start standing. Lower comfortably, then stand again. Use a side view.', source:'https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/'},
   pushup: {name:'Push-up', joint:'elbow', hint:'Start with arms extended in a plank. Lower comfortably, then press back up. Use a side view.', source:'https://www.youtube.com/watch?v=7dXB7ZdOhf4'}
 };
+let practiceExerciseSide=null;
 let practiceExercise='throw', practiceReady=false, practiceLastGoodTime=null;
 function practiceExerciseInfo(){return PRACTICE_EXERCISES[practiceExercise];}
 function practiceBodyweightMetrics(world,image){
-  const right=$('hand-select').value==='right', [s,e,w,h,k,a]=right?[12,14,16,24,26,28]:[11,13,15,23,25,27];
+  const sides=[[12,14,16,24,26,28],[11,13,15,23,25,27]];
+  if(practiceStage==='waiting'||practiceExerciseSide===null){
+    const quality=sides.map(ids=>Math.min(...(practiceExercise==='squat'?[ids[0],...ids.slice(3)]:ids).map(i=>image[i]?.visibility??0)));
+    practiceExerciseSide=quality[0]>=quality[1]?0:1;
+  }
+  const [s,e,w,h,k,a]=sides[practiceExerciseSide];
   const ids=practiceExercise==='squat'?[s,h,k,a]:[s,e,w,h,k,a];
-  if(ids.some(i=>!world[i]||(image[i]?.visibility??0)<.65))return null;
+  if(ids.some(i=>!world[i]||(image[i]?.visibility??0)<.55))return null;
   const angle=practiceExercise==='squat'?practiceAngle(world[h],world[k],world[a]):practiceAngle(world[s],world[e],world[w]);
   const alignment=practiceAngle(world[s],world[h],world[a]);
   const dy=Math.abs(world[s].y-world[h].y),distance=Math.hypot(world[s].x-world[h].x,dy,world[s].z-world[h].z);
@@ -38,13 +44,13 @@ function practiceHandleExercise(world,image,seconds){
   practiceLastGoodTime=seconds;
   if(m.angle>155&&practiceStage==='waiting')practiceReady=true;
   if(practiceReady&&m.angle<110&&practiceStage==='waiting'){
-    practiceStage='loaded';practiceDraft={started:seconds,time:seconds,minAngle:m.angle,maxAngle:m.angle,minAlignment:m.alignment,confidenceSum:m.confidence,n:1};
+    practiceStage='loaded';practiceDraft={started:seconds,time:seconds,minAngle:m.angle,maxAngle:m.angle,minAlignment:m.alignment,confidenceSum:m.confidence,n:1,lowFrames:1};
   }else if(practiceStage==='loaded'){
-    const r=practiceDraft;r.maxAngle=Math.max(r.maxAngle,m.angle);r.confidenceSum+=m.confidence;r.n++;
+    const r=practiceDraft;if(m.angle<115)r.lowFrames++;r.maxAngle=Math.max(r.maxAngle,m.angle);r.confidenceSum+=m.confidence;r.n++;
     if(m.angle<r.minAngle){r.minAngle=m.angle;r.time=seconds;}
     r.minAlignment=Math.min(r.minAlignment,m.alignment);
     if(seconds-r.started>12){practiceReady=false;practiceStage='waiting';practiceDraft=null;}
-    else if(m.angle>155&&seconds-r.started>=.3){
+    else if(m.angle>155&&seconds-r.started>=.3&&r.n>=3&&r.lowFrames>=2){
       practiceReps.push({...r,excursion:r.maxAngle-r.minAngle,confidence:r.confidenceSum/r.n,tiltRange:0});
       practiceStage='waiting';practiceDraft=null;practiceReady=false;
       $('practice-count').innerHTML=`${practiceReps.length} / 5 <small>REPS</small>`;
@@ -83,24 +89,35 @@ function practiceMetrics(world, image, seconds) {
   practiceLastWrist = relative; practiceLastAt = seconds;
   return { angle, tilt, speed, confidence, elevation:practiceAngle(world[h],world[s],world[e]), relative, torso, armConfidence:Math.min(...visibility.slice(0,3)) };
 }
+function mannequinGeometry(world,w,h,yawDegrees){
+  const root={x:(world[23].x+world[24].x)/2,z:(world[23].z+world[24].z)/2};
+  const distance=(a,b)=>Math.hypot(world[a].x-world[b].x,world[a].y-world[b].y,world[a].z-world[b].z);
+  const stature=Math.max(1,distance(12,24)+distance(24,26)+distance(26,28)+.3);
+  const scale=Math.min(w*.78/(stature*1.25),h*.72/(stature*1.15));
+  const support=[15,16,19,20,27,28,31,32].map(i=>world[i]).filter(Boolean);
+  const floorY=Math.max(...support.map(p=>p.y))+.035;
+  const yaw=yawDegrees*Math.PI/180,pitch=.22;
+  const projectPoint=p=>{
+    const x=p.x-root.x,z=p.z-root.z,rx=x*Math.cos(yaw)-z*Math.sin(yaw),depth=x*Math.sin(yaw)+z*Math.cos(yaw);
+    return {x:w/2+rx*scale,y:h*.8+((p.y-floorY)*Math.cos(pitch)-depth*Math.sin(pitch))*scale,z:depth};
+  };
+  const project=i=>world[i]?projectPoint(world[i]):null;
+  const radius=stature*.62;
+  const ground=(x,z)=>projectPoint({x:root.x+x,y:floorY,z:root.z+z});
+  const floor=[ground(-radius,-radius),ground(radius,-radius),ground(radius,radius),ground(-radius,radius)];
+  const floorLines=[[-.5,0,.5].map(n=>[ground(n*radius,-radius),ground(n*radius,radius)]),[-.5,0,.5].map(n=>[ground(-radius,n*radius),ground(radius,n*radius)])].flat();
+  return {project,floor,floorLines,floorY,scale};
+}
 function practiceDrawMannequin(world, targetCanvas=practiceCanvas, yawDegrees=practiceYaw) {
   const ctx = targetCanvas.getContext('2d'), w = targetCanvas.width, h = targetCanvas.height;
   ctx.clearRect(0,0,w,h); ctx.fillStyle = practiceColor('--shell'); ctx.fillRect(0,0,w,h);
+  if(!world&&targetCanvas===practiceCanvas&&$('practice-start').disabled){ctx.fillStyle=practiceColor('--cream');ctx.font='14px sans-serif';ctx.fillText('Waiting for a clear full-body pose',w*.2,h*.5);return;}
   world = world?.[23] && world?.[24] ? world : mannequinRest;
-  const root = { x:(world[23].x+world[24].x)/2,y:(world[23].y+world[24].y)/2,z:(world[23].z+world[24].z)/2 };
-  const yaw = yawDegrees*Math.PI/180;
-  const project = index => {
-    const p=world[index]; if (!p) return null;
-    const x=p.x-root.x,z=p.z-root.z, rx=x*Math.cos(yaw)-z*Math.sin(yaw), rz=x*Math.sin(yaw)+z*Math.cos(yaw);
-    const perspective=2.5/(2.5+rz);
-    return {x:w/2+rx*210*perspective,y:h*.5+(p.y-root.y)*210*perspective,z:rz};
-  };
-  // Approximate support plane under visible feet; local pose has no calibrated floor.
-  const feet=[27,28,31,32].map(project).filter(Boolean);
-  const floorY=Math.min(h-12,Math.max(...feet.map(p=>p.y))+8);
+  const geometry=mannequinGeometry(world,w,h,yawDegrees),project=geometry.project;
+  // Draw a floor in the same coordinate system as the pose, under hands/feet.
   ctx.fillStyle=practiceColor('--deep');ctx.strokeStyle=practiceColor('--line');ctx.lineWidth=1;
-  ctx.beginPath();ctx.ellipse(w/2,floorY,Math.min(w*.4,235),30,0,0,Math.PI*2);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(w*.15,floorY);ctx.lineTo(w*.85,floorY);ctx.stroke();
+  ctx.beginPath();geometry.floor.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();
+  for(const line of geometry.floorLines){ctx.beginPath();ctx.moveTo(line[0].x,line[0].y);ctx.lineTo(line[1].x,line[1].y);ctx.stroke();}
   const segments=practiceBones.map(([a,b])=>({a:project(a),b:project(b),depth:(project(a)?.z+project(b)?.z)/2,arm:[13,14,15,16].includes(a)||[13,14,15,16].includes(b)})).filter(segment=>segment.a&&segment.b).sort((a,b)=>b.depth-a.depth);
   for (const item of segments) {
     ctx.lineCap='round'; ctx.lineWidth=item.arm?29:39; ctx.strokeStyle=practiceColor('--deep');
@@ -114,7 +131,7 @@ function practiceDrawMannequin(world, targetCanvas=practiceCanvas, yawDegrees=pr
   ctx.beginPath();torso.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();
   const neck={x:(torso[0].x+torso[1].x)/2,y:(torso[0].y+torso[1].y)/2},head=project(0);
   ctx.strokeStyle=practiceColor('--cream');ctx.lineWidth=18;ctx.beginPath();ctx.moveTo(neck.x,neck.y);ctx.lineTo(head.x,head.y);ctx.stroke();
-  ctx.beginPath();ctx.ellipse(head.x,head.y,20,27,0,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.ellipse(head.x,head.y,20,27,Math.atan2(head.y-neck.y,head.x-neck.x)-Math.PI/2,0,Math.PI*2);ctx.fill();
   const joints=[11,12,13,14,15,16,19,20,23,24,25,26,27,28,31,32].map(index=>({index,p:project(index)})).filter(item=>item.p).sort((a,b)=>b.p.z-a.p.z);
   for (const {index,p} of joints) {
     const radius=index===0?16:[23,24,11,12].includes(index)?10:7;
@@ -148,7 +165,9 @@ function practiceReplayUpdate() {
   if (!practiceBlob || !practiceVideo.videoWidth) return;
   const seconds=practiceVideo.currentTime||0, closest=practiceSamples.reduce((best,item)=>!best||Math.abs(item.time-seconds)<Math.abs(best.time-seconds)?item:best,null);
   practicePose=closest?.world||null;
-  practiceShowAngles(practicePose,closest?.image);
+  const trackingGap=!closest||Math.abs(closest.time-seconds)>.25;
+  $('practice-pose-label').textContent=trackingGap?'TRACKING GAP · LAST POSE':'RECORDED 3D POSE';
+  practiceShowAngles(trackingGap?null:practicePose,trackingGap?null:closest?.image);
   practiceDrawMannequin(practicePose);
   const w=replayCanvas.width,h=replayCanvas.height;
   replayCtx.clearRect(0,0,w,h);
@@ -173,8 +192,9 @@ function practiceReplayUpdate() {
 }
 function practiceHandleFrame(result, now) {
   const image=result.landmarks?.[0],world=result.worldLandmarks?.[0],seconds=(now-practiceStartTime)/1000;
-  if (!image || !world) { practiceReady=false;practiceStage='waiting';practiceDraft=null;practiceLastGoodTime=null; practiceShowAngles(null,null);practicePose=null; practiceDrawMannequin(null); $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
+  if (!image || !world) { practiceReady=false;practiceStage='waiting';practiceDraft=null;practiceLastGoodTime=null; practiceShowAngles(null,null);practiceDrawMannequin(practicePose);$('practice-pose-label').textContent=practicePose?'TRACKING PAUSED · LAST POSE':'WAITING FOR BODY TRACKING'; $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
   practicePose=world;
+  $('practice-pose-label').textContent='LIVE ESTIMATED 3D POSE';
   practiceShowAngles(world,image);
   if (practiceSamples.length<2400) practiceSamples.push({time:seconds,image:image.map(p=>p?{x:p.x,y:p.y,visibility:p.visibility}:null),world:world.map(p=>p?{x:p.x,y:p.y,z:p.z}:null)});
   practiceDrawMannequin(world);
@@ -291,7 +311,7 @@ async function practiceFinish(completed=false, failure='') {
   practiceRecorder=null;
   // The next analysis selects its own model mode; stopping must not wait on inference.
   if (generation!==practiceGeneration) return;
-  analysisBusy=false;renderPhases();$('practice-exercise').disabled=false;$('practice-facing').disabled=false;$('practice-start').disabled=false;$('practice-stop').disabled=true;
+  analysisBusy=false;renderPhases();$('practice-goal-start').disabled=false;$('practice-exercise').disabled=false;$('practice-facing').disabled=false;$('practice-start').disabled=false;$('practice-stop').disabled=true;
   if (completed && practiceReps.length===5) { practiceSummary();practiceAwardSet();$('practice-status').textContent=practiceBlob?'Five reps counted. Play the replay to see annotated review moments.':'Five reps counted. Video replay is unavailable in this browser; review the coach notes.'; }
   else $('practice-status').textContent=failure || `Set stopped at ${practiceReps.length} / 5. No grade was issued.`;
   practiceFinishing=false;practiceReplayUpdate();
@@ -300,8 +320,10 @@ async function practiceStart() {
   if (analysisBusy || practiceStream || practiceFinishing) { notify('Finish the current recording or analysis first.'); return; }
   const generation=++practiceGeneration;
   practiceSetId=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`;
-  practiceExercise=$('practice-exercise').value;practiceReady=false;practiceLastGoodTime=null;
+  practiceExercise=$('practice-exercise').value;practiceExerciseSide=null;practiceReady=false;practiceLastGoodTime=null;
   $('practice-exercise').disabled=true;
+  $('practice-goal-start').disabled=true;
+  $('practice-pose-label').textContent='WAITING FOR BODY TRACKING';
   if (practiceUrl) { URL.revokeObjectURL(practiceUrl);practiceUrl=null; }
   practiceClearAnnotations();
   practiceBlob=null;practiceChunks=[];practiceSamples=[];practiceReps=[];practiceCritiques=[];practicePose=null;practiceScore=null;practiceStage='waiting';practiceDraft=null;practiceLastWrist=null;practiceLastRepAt=-Infinity;practiceLastAt=0;practiceLastAnalyzeAt=-Infinity;
@@ -311,6 +333,7 @@ async function practiceStart() {
   $('practice-replay-controls').hidden=true;$('practice-camera-label').textContent='LIVE CAMERA';
   $('practice-facing').disabled=true;$('practice-start').disabled=true;$('practice-status').textContent='Requesting camera access…';
   $('practice-stop').disabled=false;
+  practiceDrawMannequin(null);
   analysisBusy=true;renderPhases();
   try {
     if (!navigator.mediaDevices?.getUserMedia || !practiceVideo.requestVideoFrameCallback) throw new Error('This browser needs camera access and video frame callbacks.');
@@ -381,9 +404,10 @@ $('practice-save-video').addEventListener('click',()=>{
   if(!practiceBlob)return;
   const extension=practiceBlob.type.includes('mp4')?'mp4':'webm';
   const file=new File([practiceBlob],`throwlab-practice-${new Date().toISOString().replace(/[:.]/g,'-')}.${extension}`,{type:practiceBlob.type});
-  pendingSource={title:'Practice set',id:'practice-set'};
+  pendingSource={title:practiceExerciseInfo().name+' practice',id:'practice-set',exercise:practiceExercise,duration:practiceReplayDuration()};
   loadVideo(file);
   notify('Practice replay saved as a new trial.');
+  if(typeof queueRecordedAnalysis==='function')queueRecordedAnalysis(file);
 });
 document.addEventListener('throwlab:tab-changed',event=>{if(event.detail.name!=='practice'&&($('practice-start').disabled||practiceStream))practiceFinish(false);});
 practiceDrawMannequin(null);
@@ -439,12 +463,12 @@ function practiceDayNumber(day){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return NaN;
   const [y,m,d]=day.split('-').map(Number);return Date.UTC(y,m-1,d)/86400000;
 }
-function practiceEmptyProgress(){return {points:0,sets:0,reps:0,streak:0,best:0,lastDay:null,lastSet:null,exercises:[]};}
+function practiceEmptyProgress(){return {points:0,sets:0,reps:0,streak:0,best:0,lastDay:null,lastSet:null,exercises:[],days:[]};}
 function practiceReadProgress(){
   try{
     const raw=JSON.parse(localStorage.getItem(PRACTICE_PROGRESS_KEY));
     if(!raw||!['points','sets','reps','streak','best'].every(k=>Number.isSafeInteger(raw[k])&&raw[k]>=0))return practiceEmptyProgress();
-    return {...practiceEmptyProgress(),...raw,exercises:Array.isArray(raw.exercises)?raw.exercises.filter(x=>PRACTICE_EXERCISES[x]):[]};
+    return {...practiceEmptyProgress(),...raw,days:Array.isArray(raw.days)?raw.days.filter(day=>Number.isFinite(practiceDayNumber(day))).slice(-90):raw.lastDay?[raw.lastDay]:[],exercises:Array.isArray(raw.exercises)?raw.exercises.filter(x=>PRACTICE_EXERCISES[x]):[]};
   }catch(_){return practiceEmptyProgress();}
 }
 let practiceProgress=practiceReadProgress();
@@ -454,7 +478,7 @@ function practiceNextProgress(previous,day,setId,exercise){
   const firstToday=previous.lastDay!==day;
   const streak=firstToday?(gap===1?previous.streak+1:1):previous.streak;
   const earned=100+(firstToday?25:0);
-  return {earned,firstToday,progress:{points:previous.points+earned,sets:previous.sets+1,reps:previous.reps+5,streak,best:Math.max(previous.best,streak),lastDay:day,lastSet:setId,exercises:[...new Set([...previous.exercises,exercise])]}};
+  return {earned,firstToday,progress:{points:previous.points+earned,sets:previous.sets+1,reps:previous.reps+5,streak,best:Math.max(previous.best,streak),lastDay:day,lastSet:setId,days:[...new Set([...(previous.days||[]),day])].sort().slice(-90),exercises:[...new Set([...previous.exercises,exercise])]}};
 }
 function practiceRenderProgress(){
   const p=practiceProgress,day=practiceDay(),gap=practiceDayNumber(day)-practiceDayNumber(p.lastDay);
@@ -467,6 +491,9 @@ function practiceRenderProgress(){
   $('practice-level-progress').textContent=`${within} / 500 points to level ${level+1}`;
   $('practice-daily-goal').textContent=p.lastDay===day?'Daily goal complete. Extra practice is optional.':'Today’s goal: one comfortable five-rep set.';
   $('practice-history').textContent=`${p.sets} sets · ${p.reps} reps · best streak ${p.best} day${p.best===1?'':'s'}`;
+  $('practice-goal-start').textContent=p.lastDay===day?'Start another set':'Start today’s set';
+  $('practice-week').replaceChildren();
+  for(let i=6;i>=0;i--){const date=new Date();date.setDate(date.getDate()-i);const key=practiceDay(date),done=(p.days||[]).includes(key)||p.lastDay===key;const cell=document.createElement('span');cell.className=done?'practice-day is-complete':'practice-day';cell.setAttribute('role','listitem');cell.setAttribute('aria-label',`${key}: ${done?'set completed':'no completed set'}`);cell.textContent=date.toLocaleDateString(undefined,{weekday:'short'});$('practice-week').append(cell);}
   $('practice-milestone').textContent=p.sets>=20?'20-set milestone earned':p.exercises.length===3?'All three movements practiced':p.sets>=5?'Five-set milestone earned':p.sets>=1?'First set complete':'Your first set starts your progress';
 }
 function practiceAwardSet(){
@@ -505,4 +532,11 @@ $('practice-flip').addEventListener('click',async()=>{
     if(active)await practiceStart();
     else $('practice-status').textContent='Camera switched. Start a set to open the selected camera.';
   }finally{practiceFlipping=false;$('practice-flip').disabled=false;}
+});
+
+$('practice-goal-start').addEventListener('click',practiceStart);
+$('practice-rewards-toggle').addEventListener('click',()=>{
+  const details=$('practice-progress-details');details.hidden=!details.hidden;
+  $('practice-rewards-toggle').setAttribute('aria-expanded',String(!details.hidden));
+  $('practice-rewards-toggle').textContent=details.hidden?'View progress':'Hide progress';
 });

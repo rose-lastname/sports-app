@@ -33,7 +33,7 @@ function coachContextUpdate() {
   $('coach-metric-a-label').textContent = practice ? 'SET PROGRESS' : 'ELBOW';
   $('coach-metric-b-label').textContent = practice ? 'COMPLETED SCORE' : 'WRIST SPEED';
   $('coach-metric-a').textContent = practice ? `${typeof practiceReps === 'undefined' ? 0 : practiceReps.length} / 5` : valid && Number.isFinite(frame.elbow) ? `${frame.elbow.toFixed(1)}°` : '—';
-  $('coach-metric-b').textContent = practice ? (typeof practiceScore !== 'undefined' && Number.isFinite(practiceScore) ? practiceScore.toFixed(3) : '—') : valid && Number.isFinite(frame.speed) ? `${frame.speed.toFixed(1)} ${state.motionSource === 'fencing' ? 'm/s' : 'torso/s'}` : '—';
+  $('coach-metric-b').textContent = practice ? (typeof practiceScore !== 'undefined' && Number.isFinite(practiceScore) ? practiceScore.toFixed(3) : '—') : valid && state.motionSource==='fencing' && Number.isFinite(frame.speed) ? `${frame.speed.toFixed(1)} m/s` : '—';
 
   if (!state.file) { coachContextLabel.textContent = 'No trial loaded'; return; }
   const trial = activeTrial(), frames = motionFrames();
@@ -68,7 +68,7 @@ function coachResponse(question) {
   }
   const current = d.frame?.detected && !d.frame?.interpolated ? d.frame : null;
   if (/speed|velocity|fast|mph|ball/.test(q)) return answer(
-    Number.isFinite(current?.speed) ? `Throwing wrist speed here is ${current.speed.toFixed(1)} ${state.motionSource === 'fencing' ? 'm/s' : 'torso lengths/s'}.` : 'Wrist speed is unavailable at this frame.',
+    state.motionSource==='fencing' && Number.isFinite(current?.speed) ? `Throwing wrist speed here is ${current.speed.toFixed(1)} m/s.` : 'Wrist speed is unavailable at this frame.',
     `Playhead: ${timecode(d.at)}${Number.isFinite(d.release) ? `; marked release: ${timecode(d.release)}` : '; release is not marked'}.`,
     'Wrist motion is not football speed. The local 2D value is body-scaled and depends on camera view.',
     'Mark release, compare the speed curve around it, and enter a radar reading in Cue Lab if you want ball mph.',

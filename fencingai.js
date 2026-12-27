@@ -20,7 +20,7 @@ async function checkFencingBackend() {
   updateFencingButtons();
 }
 function fencingSettings() {
-  const duration=Number.isFinite(video.duration)?video.duration:state.practiceDuration;
+  const duration=knownVideoDuration();
   const start = Number($('fencing-start').value), end = Number($('fencing-end').value), fps = Number($('fencing-fps').value);
   if (!state.file || !Number.isFinite(duration) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > duration + 0.05 || end - start > 60.001 || ![10, 15, 30].includes(fps)) return null;
   return { start, end, fps };
@@ -29,6 +29,7 @@ function selectedPerson() { const value = $('fencing-person').value; return valu
 function fencingSignature() { return JSON.stringify({ settings: fencingSettings(), target: selectedPerson()?.target }); }
 function updateFencingButtons() {
   const ready = Boolean(state.file && fencingBackendReady && fencingSettings() && !fencingBusy);
+  $('fencing-standard-btn').disabled=!state.file||fencingBusy;
   $('fencing-people-btn').disabled = !ready;
   $('fencing-person').disabled = !fencingPeople.length || fencingBusy;
   $('fencing-price-btn').disabled = !ready || !selectedPerson();
@@ -89,9 +90,10 @@ function joint3dAngle(a, b, c) {
   if (![a, b, c].every(point => Array.isArray(point) && point.length >= 3 && point.slice(0, 3).every(Number.isFinite))) return null;
   const u = a.slice(0, 3).map((value, i) => value - b[i]), v = c.slice(0, 3).map((value, i) => value - b[i]);
   const length = Math.hypot(...u) * Math.hypot(...v);
-  return length ? Math.round(Math.acos(Math.max(-1, Math.min(1, u.reduce((sum, value, i) => sum + value * v[i], 0) / length))) * 180 / Math.PI) : null;
+  return length ? Math.acos(Math.max(-1, Math.min(1, u.reduce((sum, value, i) => sum + value * v[i], 0) / length))) * 180 / Math.PI : null;
 }
 function fencingMetrics(frame, previous, names) {
+  if(!frame.detected||frame.interpolated)return {elbow:null,shoulder:null,knee:null,torso:null,speed:null,separation:null};
   const side = $('hand-select').value;
   const shoulderIndex = jointIndex(names, `${side}_shoulder`), elbowIndex = jointIndex(names, `${side}_elbow`), wristIndex = jointIndex(names, `${side}_wrist`), hipIndex = jointIndex(names, `${side}_hip`);
   const shoulder = frame.joints?.[shoulderIndex], elbow = frame.joints?.[elbowIndex], wrist = frame.joints?.[wristIndex], hip = frame.joints?.[hipIndex];
@@ -109,7 +111,7 @@ function fencingMetrics(frame, previous, names) {
     torso = Math.round(Math.atan2(Math.hypot(dx, dz), Math.abs(dy)) * 180 / Math.PI);
   }
   const oldWrist = previous?.joints?.[wristIndex], dt = frame.time - (previous?.time ?? frame.time);
-  if (!frame.interpolated && !previous?.interpolated && [wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.round(Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt * 10) / 10;
+  if (previous?.detected && !frame.interpolated && !previous?.interpolated && [wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt;
   const knee=joint3dAngle(hip,frame.joints?.[jointIndex(names, `${side}_knee`)],frame.joints?.[jointIndex(names, `${side}_ankle`)]);
   return { elbow: elbowAngle, shoulder: shoulderAngle, knee, torso, speed, separation };
 }
@@ -117,6 +119,7 @@ function fencingMetrics(frame, previous, names) {
 function importFencingResult(payload, requestedStart = Number($('fencing-start').value) || 0) {
   if (!state.file) throw new Error('Load the matching video before importing its result');
   const root = payload.result || payload;
+  if(root.model&&root.model!=='fencingai')throw new Error('Standard-unit analysis requires a FencingAI model result, not a local-model export');
   const result = !root.frames && Array.isArray(root.people) ? root.people[0] : root;
   const jointNames = result?.joint_names || root.joint_names;
   if (!result || !Array.isArray(result.frames) || !Array.isArray(jointNames) || !result.frames.length) throw new Error('This JSON does not contain FencingAI pose frames and joint names');
@@ -143,6 +146,7 @@ async function runFencingAnalysis() {
   if (!settings || !person || !fencingPrice || fencingPrice.signature !== fencingSignature()) return;
   const generation = ++fencingGeneration;
   fencingBusy = true; updateFencingButtons();
+  $('fencing-progress').hidden=false;$('fencing-progress').removeAttribute('value');
   fencingStatus(`Uploading video to FencingAI. Estimated cost: ${fencingPrice.tokens.toLocaleString()} tokens…`);
   try {
     const body = new FormData();
@@ -159,9 +163,10 @@ async function runFencingAnalysis() {
       job = await fencingRequest(`/v1/jobs/${encodeURIComponent(submitted.job_id)}`);
       if (generation !== fencingGeneration) return;
       submitted.status = job.status;
+      if(Number.isFinite(job.progress))$('fencing-progress').value=Math.max(0,Math.min(100,job.progress*100));
     } while (['queued', 'running', 'processing', 'pending'].includes(job.status));
     if (job.status !== 'done') throw new Error(job.message || `Job ended with status ${job.status}`);
-    importFencingResult(job, settings.start);
+    importFencingResult(job, settings.start);$('fencing-progress').value=100;
   } catch (error) { if (generation === fencingGeneration) fencingStatus(`3D analysis unavailable: ${error.message}. You can also run the starter script and import its result JSON.`); }
   finally { if (generation === fencingGeneration) { fencingBusy = false; updateFencingButtons(); } }
 }
@@ -185,7 +190,7 @@ function drawFencingOverlay(frame) {
   if ($('overlay-joints').checked) for (let i = 0; i < frame.points.length; i++) { const p = point(i); if (!p) continue; fencingCtx.beginPath(); fencingCtx.arc(p.x, p.y, 3, 0, Math.PI * 2); fencingCtx.fillStyle = '#fff2c7'; fencingCtx.fill(); }
   const elbow = point(jointIndex(state.motionFencing.names, `${$('hand-select').value}_elbow`));
   if (elbow && frame.elbow != null && ($('overlay-bones').checked || $('overlay-joints').checked)) {
-    const label = `${frame.elbow}° elbow · 3D`;
+    const label = `${frame.elbow.toFixed(1)}° elbow · 3D`;
     fencingCtx.font = '700 12px Arial'; const width = fencingCtx.measureText(label).width + 14;
     const x = Math.min(Math.max(elbow.x + 10, 5), Math.max(5, w - width - 5)), y = Math.min(Math.max(elbow.y - 30, 5), Math.max(5, h - 25));
     fencingCtx.fillStyle = '#10232be8'; fencingCtx.fillRect(x, y, width, 23);
@@ -199,6 +204,7 @@ function refreshFencingMeasurements() {
   for (let i = 0; i < analysis.frames.length; i++) Object.assign(analysis.frames[i], fencingMetrics(analysis.frames[i], analysis.frames[i - 1], analysis.names));
 }
 function resetFencingAnalysis() {
+  $('fencing-progress').hidden=true;
   $('fencing-exercise-review').hidden=true;
   fencingGeneration++;
   fencingBusy = false; fencingPeople = []; fencingPrice = null;
@@ -222,7 +228,7 @@ $('fencing-import-input').addEventListener('change', async event => {
   catch (error) { fencingStatus(`Could not import result: ${error.message}.`); }
 });
 video.addEventListener('loadedmetadata', () => {
-  if (Number.isFinite(video.duration)) { $('fencing-start').value = '0'; $('fencing-end').value = String(Math.min(video.duration, 60).toFixed(1)); }
+  if (knownVideoDuration()>0) { $('fencing-start').value = '0'; $('fencing-end').value = String(Math.min(knownVideoDuration(), 60).toFixed(1)); }
   invalidateFencingPrice();
 });
 updateFencingButtons();
@@ -252,3 +258,7 @@ function renderFencingExerciseReview(frames){
     button.addEventListener('click',()=>{video.pause();video.currentTime=rep.time;});panel.append(button);
   }
 }
+
+$('fencing-standard-btn').addEventListener('click',()=>{if(!state.file)return;activateWorkspaceTab('fencing');$('fencing-panel').scrollIntoView({behavior:'smooth',block:'start'});checkFencingBackend();});
+document.addEventListener('throwlab:video-loaded',updateFencingButtons);
+document.addEventListener('throwlab:video-removed',updateFencingButtons);
