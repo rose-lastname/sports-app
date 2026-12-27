@@ -41,6 +41,7 @@ let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
 let poseLandmarker;
+let poseLandmarkerPromise;
 let analysisRun = 0;
 
 function notify(message) {
@@ -210,12 +211,17 @@ function jointAngle(a, b, c) {
 
 async function getPoseLandmarker() {
   if (poseLandmarker) return poseLandmarker;
-  const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/+esm');
-  const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
-  const options = { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
-  try { poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
-  catch (_) { options.baseOptions.delegate = 'CPU'; poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
-  return poseLandmarker;
+  if (!poseLandmarkerPromise) {
+    poseLandmarkerPromise = (async () => {
+      const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/+esm');
+      const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
+      const options = { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
+      try { poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
+      catch (_) { options.baseOptions.delegate = 'CPU'; poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
+      return poseLandmarker;
+    })().catch(error => { poseLandmarkerPromise = null; throw error; });
+  }
+  return poseLandmarkerPromise;
 }
 
 function armMetrics(landmarks) {
