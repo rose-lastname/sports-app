@@ -36,11 +36,12 @@ const canvas = $('angle-canvas');
 const ctx = canvas.getContext('2d');
 const poseCanvas = $('pose-canvas');
 const poseCtx = poseCanvas.getContext('2d');
-const state = { file: null, objectUrl: null, phases: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
+const state = { file: null, objectUrl: null, phases: {}, phaseResults: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
 let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
 let poseLandmarker;
+let analysisRun = 0;
 
 function notify(message) {
   const toast = $('toast');
@@ -89,6 +90,12 @@ function renderPhases() {
     const marked = state.phases[phase.id];
     return `<div class="phase-item"><span class="phase-index">${String(index + 1).padStart(2, '0')}</span><div class="phase-info"><strong>${phase.label}</strong><small>${phase.cue}</small></div>${Number.isFinite(marked) ? `<button class="phase-jump" data-jump="${phase.id}" title="Jump to ${phase.label}" aria-label="Jump to ${phase.label}">↗</button><span class="phase-time">${timecode(marked)}</span>` : ''}<button class="phase-mark" data-mark="${phase.id}" ${state.file ? '' : 'disabled'}>${Number.isFinite(marked) ? 'Update' : 'Mark'}</button></div>`;
   }).join('');
+  $('analyze-throw-btn').disabled = !state.file || !PHASES.some(phase => Number.isFinite(state.phases[phase.id]));
+}
+
+function renderThrowAnalysis() {
+  const results = PHASES.filter(phase => state.phaseResults[phase.id]).map(phase => ({ phase, result: state.phaseResults[phase.id] }));
+  $('throw-analysis-results').innerHTML = results.map(({ phase, result }) => `<button class="analysis-result" type="button" data-inspect="${phase.id}" aria-label="View ${phase.label} at ${timecode(result.time)}"><img src="${result.thumbnail}" alt="${phase.label} frame" /><span class="analysis-result-copy"><strong>${phase.label}</strong><small>${timecode(result.time)} · ${result.found ? `${result.visible}/3 arm joints visible` : 'No pose found'}</small><b>${result.angle == null ? 'Angle unavailable' : result.angle + '° elbow'}</b></span><span class="analysis-result-arrow">↗</span></button>`).join('');
 }
 
 function renderChecks() {
@@ -122,6 +129,8 @@ function loadVideo(file) {
   pendingSource = null;
   state.objectUrl = URL.createObjectURL(file);
   state.phases = {};
+  state.phaseResults = {};
+  analysisRun++;
   state.points = [];
   state.measuring = false;
   state.pose = null;
@@ -135,6 +144,8 @@ function loadVideo(file) {
   $('tool-hint').textContent = 'Use the timeline to find each phase';
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn']) $(id).disabled = false;
   renderPhases();
+  renderThrowAnalysis();
+  $('throw-analysis-status').textContent = 'Mark at least one moment, then analyze it.';
   drawAngle();
   drawPose();
   $('metrics-content').innerHTML = '<p>Pause on a frame and select <strong>Analyze frame</strong>.</p>';
@@ -176,6 +187,18 @@ function drawPose() {
   poseCtx.strokeStyle = '#c8ee79'; poseCtx.lineWidth = 3; poseCtx.lineCap = 'round';
   for (const [a,b] of segments) { const p = point(a), q = point(b); if (!p || !q) continue; poseCtx.beginPath(); poseCtx.moveTo(p.x,p.y); poseCtx.lineTo(q.x,q.y); poseCtx.stroke(); }
   for (const index of [11,12,13,14,15,16,23,24,25,26,27,28]) { const p = point(index); if (!p) continue; poseCtx.beginPath(); poseCtx.arc(p.x,p.y,4,0,Math.PI*2); poseCtx.fillStyle = '#ecffa9'; poseCtx.fill(); }
+  const arm = $('hand-select').value === 'right' ? [12,14,16] : [11,13,15];
+  const elbow = point(arm[1]);
+  const angle = armMetrics(state.pose.landmarks).angle;
+  if (elbow && angle != null) {
+    const label = `${angle}° elbow`;
+    poseCtx.font = '700 12px Arial, sans-serif';
+    const labelWidth = poseCtx.measureText(label).width + 16;
+    const x = Math.min(Math.max(elbow.x + 10, 5), Math.max(5, w - labelWidth - 5));
+    const y = Math.min(Math.max(elbow.y - 30, 5), Math.max(5, h - 26));
+    poseCtx.fillStyle = '#111b15e8'; poseCtx.fillRect(x, y, labelWidth, 23);
+    poseCtx.fillStyle = '#e8ffa9'; poseCtx.fillText(label, x + 8, y + 16);
+  }
 }
 
 function jointAngle(a, b, c) {
@@ -185,35 +208,137 @@ function jointAngle(a, b, c) {
   return length ? Math.round(Math.acos(Math.max(-1,Math.min(1,(u[0]*v[0]+u[1]*v[1])/length))) * 180 / Math.PI) : null;
 }
 
+async function getPoseLandmarker() {
+  if (poseLandmarker) return poseLandmarker;
+  const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/+esm');
+  const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
+  const options = { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
+  try { poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
+  catch (_) { options.baseOptions.delegate = 'CPU'; poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
+  return poseLandmarker;
+}
+
+function armMetrics(landmarks) {
+  if (!landmarks) return { angle: null, visible: 0 };
+  const indices = $('hand-select').value === 'right' ? [12, 14, 16] : [11, 13, 15];
+  const arm = indices.map(index => landmarks[index]);
+  return { angle: jointAngle(...arm), visible: arm.filter(point => point && (point.visibility ?? 1) > 0.5).length };
+}
+
+function showPoseMetrics(landmarks, time) {
+  if (!landmarks) {
+    $('save-reference-btn').disabled = true;
+    $('metrics-content').innerHTML = '<p>No pose found in this frame. Try a clearer view with one person visible.</p>';
+    return;
+  }
+  const { angle, visible } = armMetrics(landmarks);
+  $('save-reference-btn').disabled = angle == null;
+  const difference = angle != null && state.reference ? `<div class="metric-row"><span>Vs saved reference</span><b>${angle - state.reference.angle > 0 ? '+' : ''}${angle - state.reference.angle}°</b></div>` : '';
+  $('metrics-content').innerHTML = `<div class="metric-row"><span>Throwing elbow</span><b>${angle == null ? 'Not visible' : angle + '°'}</b></div>${difference}<div class="metric-row"><span>Arm landmarks visible</span><b>${visible}/3</b></div><div class="metric-row"><span>Frame time</span><b>${timecode(time)}</b></div><p class="metric-note">2D image estimate. Camera angle and occlusion affect measurements; this is not a form grade.</p>`;
+}
+
 async function analyzeFrame() {
   if (!state.file || video.readyState < 2) { notify('Wait for the video frame to load.'); return; }
   video.pause();
+  const run = analysisRun;
   const button = $('analyze-btn'); button.disabled = true; button.innerHTML = '✦ <span>Analyzing…</span>';
   $('metrics-content').innerHTML = '<p>Loading pose model and reading this frame…</p>';
   try {
-    if (!poseLandmarker) {
-      const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/+esm');
-      const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
-      const options = { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
-      try { poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
-      catch (_) { options.baseOptions.delegate = 'CPU'; poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
-    }
-    const result = poseLandmarker.detect(video);
-    const landmarks = result.landmarks?.[0];
-    if (!landmarks) { state.pose = null; drawPose(); $('save-reference-btn').disabled = true; $('metrics-content').innerHTML = '<p>No full-body pose found in this frame. Try a clearer frame with one person visible.</p>'; return; }
-    state.pose = { time: video.currentTime, landmarks };
+    const model = await getPoseLandmarker();
+    if (run !== analysisRun) return;
+    const landmarks = model.detect(video).landmarks?.[0] || null;
+    state.pose = landmarks ? { time: video.currentTime, landmarks } : null;
     drawPose();
-    const right = $('hand-select').value === 'right';
-    const shoulder = landmarks[right ? 12 : 11], elbow = landmarks[right ? 14 : 13], wrist = landmarks[right ? 16 : 15];
-    const angle = jointAngle(shoulder, elbow, wrist);
-    $('save-reference-btn').disabled = angle == null;
-    const visible = [shoulder, elbow, wrist].filter(p => (p.visibility ?? 1) > 0.5).length;
-    const difference = angle != null && state.reference ? `<div class="metric-row"><span>Vs saved reference</span><b>${angle - state.reference.angle > 0 ? '+' : ''}${angle - state.reference.angle}°</b></div>` : '';
-    $('metrics-content').innerHTML = `<div class="metric-row"><span>Throwing elbow</span><b>${angle == null ? 'Not visible' : angle + '°'}</b></div>${difference}<div class="metric-row"><span>Arm landmarks visible</span><b>${visible}/3</b></div><div class="metric-row"><span>Frame time</span><b>${timecode(video.currentTime)}</b></div><p class="metric-note">2D image estimate. Camera angle and occlusion affect measurements; this is not a form grade.</p>`;
-  } catch (error) {
+    showPoseMetrics(landmarks, video.currentTime);
+  } catch (_) {
     $('metrics-content').innerHTML = '<p>Pose model could not load. Check your connection and try again. Manual review still works.</p>';
     notify('Pose analysis unavailable right now.');
   } finally { button.disabled = false; button.innerHTML = '✦ <span>Analyze frame</span>'; }
+}
+
+function frameThumbnail(landmarks) {
+  const thumb = document.createElement('canvas');
+  thumb.width = 240; thumb.height = 135;
+  const context = thumb.getContext('2d');
+  context.fillStyle = '#111719'; context.fillRect(0, 0, thumb.width, thumb.height);
+  const scale = Math.min(thumb.width / video.videoWidth, thumb.height / video.videoHeight);
+  const width = video.videoWidth * scale, height = video.videoHeight * scale;
+  const left = (thumb.width - width) / 2, top = (thumb.height - height) / 2;
+  context.drawImage(video, left, top, width, height);
+  if (landmarks) {
+    const indices = $('hand-select').value === 'right' ? [12, 14, 16] : [11, 13, 15];
+    const points = indices.map(index => landmarks[index]).filter(point => point && (point.visibility ?? 1) > 0.35);
+    if (points.length === 3) {
+      context.beginPath();
+      points.forEach((point, index) => index ? context.lineTo(left + point.x * width, top + point.y * height) : context.moveTo(left + point.x * width, top + point.y * height));
+      context.strokeStyle = '#c8ee79'; context.lineWidth = 3; context.stroke();
+      points.forEach(point => { context.beginPath(); context.arc(left + point.x * width, top + point.y * height, 4, 0, Math.PI * 2); context.fillStyle = '#ecffa9'; context.fill(); });
+    }
+  }
+  return thumb.toDataURL('image/jpeg', 0.72);
+}
+
+function seekToFrame(time) {
+  return new Promise((resolve, reject) => {
+    const target = Math.max(0, Math.min(time, Math.max(0, video.duration - 0.001)));
+    if (!video.seeking && Math.abs(video.currentTime - target) < 0.002 && video.readyState >= 2) { resolve(); return; }
+    const cleanup = () => { clearTimeout(timeout); video.removeEventListener('seeked', done); video.removeEventListener('error', failed); };
+    const done = () => { cleanup(); resolve(); };
+    const failed = () => { cleanup(); reject(new Error('Video seek failed.')); };
+    const timeout = setTimeout(failed, 6000);
+    video.addEventListener('seeked', done);
+    video.addEventListener('error', failed);
+    video.currentTime = target;
+  });
+}
+
+async function inspectPhase(id) {
+  const result = state.phaseResults[id];
+  if (!result || !state.file) return;
+  video.pause();
+  try {
+    await seekToFrame(result.time);
+    state.pose = result.landmarks ? { time: video.currentTime, landmarks: result.landmarks } : null;
+    drawPose();
+    showPoseMetrics(result.landmarks, video.currentTime);
+    $('throw-analysis-status').textContent = `${PHASES.find(phase => phase.id === id).label}: ${result.angle == null ? 'elbow angle unavailable' : result.angle + '° throwing elbow'} at ${timecode(result.time)}.`;
+  } catch (_) { notify('Could not jump to that moment.'); }
+}
+
+async function analyzeThrow() {
+  const marked = PHASES.filter(phase => Number.isFinite(state.phases[phase.id]));
+  if (!state.file || !marked.length || video.readyState < 2) { notify('Load a video and mark a moment first.'); return; }
+  const run = analysisRun;
+  video.pause();
+  const button = $('analyze-throw-btn');
+  button.disabled = true; button.textContent = '✦ Analyzing…';
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn']) $(id).disabled = true;
+  try {
+    $('throw-analysis-status').textContent = 'Loading pose model…';
+    const model = await getPoseLandmarker();
+    if (run !== analysisRun) return;
+    state.phaseResults = {};
+    for (const [index, phase] of marked.entries()) {
+      $('throw-analysis-status').textContent = `Analyzing ${phase.label} (${index + 1}/${marked.length})…`;
+      await seekToFrame(state.phases[phase.id]);
+      if (run !== analysisRun) return;
+      const landmarks = model.detect(video).landmarks?.[0] || null;
+      const metrics = armMetrics(landmarks);
+      state.phaseResults[phase.id] = { time: video.currentTime, landmarks, thumbnail: frameThumbnail(landmarks), found: Boolean(landmarks), ...metrics };
+      renderThrowAnalysis();
+    }
+    $('throw-analysis-status').textContent = `Analyzed ${marked.length} marked moment${marked.length === 1 ? '' : 's'}. Tap a result to inspect its pose overlay.`;
+    await inspectPhase(state.phaseResults.release ? 'release' : marked[0].id);
+  } catch (_) {
+    $('throw-analysis-status').textContent = 'Analysis stopped. Check the video and connection, then try again.';
+    notify('Could not analyze the marked moments.');
+  } finally {
+    button.textContent = '✦ Analyze marked moments';
+    if (run === analysisRun) {
+      renderPhases();
+      for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn']) $(id).disabled = false;
+    }
+  }
 }
 
 function drawAngle() {
@@ -267,6 +392,8 @@ $('grid-btn').addEventListener('click', () => { state.grid = !state.grid; $('gri
 $('angle-btn').addEventListener('click', () => { state.measuring = !state.measuring; if (state.measuring) video.pause(); stage.classList.toggle('measuring', state.measuring); $('angle-btn').setAttribute('aria-pressed', String(state.measuring)); $('tool-hint').textContent = state.measuring ? 'Click three points: start, joint, end' : 'Use the timeline to find each phase'; });
 $('clear-angle-btn').addEventListener('click', () => { state.points = []; drawAngle(); $('tool-hint').textContent = state.measuring ? 'Click three points: start, joint, end' : 'Use the timeline to find each phase'; });
 $('analyze-btn').addEventListener('click', analyzeFrame);
+$('analyze-throw-btn').addEventListener('click', analyzeThrow);
+$('throw-analysis-results').addEventListener('click', event => { const result = event.target.closest('[data-inspect]'); if (result) inspectPhase(result.dataset.inspect); });
 $('save-reference-btn').addEventListener('click', () => {
   if (!state.pose) return;
   const indices = $('hand-select').value === 'right' ? [12,14,16] : [11,13,15];
@@ -277,9 +404,10 @@ $('save-reference-btn').addEventListener('click', () => {
 });
 $('source-list').addEventListener('click', event => { const button = event.target.closest('[data-source]'); if (!button) return; pendingSource = SOURCES.find(source => source.id === button.dataset.source) || null; $('file-input').click(); });
 canvas.addEventListener('click', event => { if (!state.measuring) return; video.pause(); if (state.points.length === 3) state.points = []; const rect = canvas.getBoundingClientRect(); state.points.push({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height }); drawAngle(); });
-$('phase-list').addEventListener('click', event => { const mark = event.target.closest('[data-mark]'); const jump = event.target.closest('[data-jump]'); if (mark && state.file) { state.phases[mark.dataset.mark] = video.currentTime; renderPhases(); saveReview(); notify('Moment marked.'); } if (jump) { video.currentTime = state.phases[jump.dataset.jump]; video.pause(); } });
+$('phase-list').addEventListener('click', event => { const mark = event.target.closest('[data-mark]'); const jump = event.target.closest('[data-jump]'); if (mark && state.file) { state.phases[mark.dataset.mark] = video.currentTime; delete state.phaseResults[mark.dataset.mark]; renderPhases(); renderThrowAnalysis(); saveReview(); notify('Moment marked.'); } if (jump) { video.currentTime = state.phases[jump.dataset.jump]; video.pause(); } });
 $('checklist').addEventListener('click', event => { const button = event.target.closest('[data-rate]'); if (!button) return; const { rate, value } = button.dataset; if (state.ratings[rate] === value) delete state.ratings[rate]; else state.ratings[rate] = value; renderChecks(); saveReview(); });
 for (const id of ['angle-select', 'hand-select', 'thrower-name', 'notes']) $(id).addEventListener('input', saveReview);
+$('hand-select').addEventListener('change', () => { state.phaseResults = {}; renderThrowAnalysis(); $('throw-analysis-status').textContent = 'Throwing hand changed. Analyze marked moments again.'; if (state.pose) showPoseMetrics(state.pose.landmarks, state.pose.time); });
 
 let cameraStream = null;
 let recorder = null;
@@ -361,7 +489,7 @@ $('export-btn').addEventListener('click', () => {
     cameraAngle: $('angle-select').value, throwingHand: $('hand-select').value, thrower: $('thrower-name').value.trim(),
     source: state.source ? { title: state.source.title, url: state.source.url } : null,
     reference: state.reference,
-    phases: PHASES.map(phase => ({ id: phase.id, label: phase.label, timeSeconds: state.phases[phase.id] ?? null })),
+    phases: PHASES.map(phase => ({ id: phase.id, label: phase.label, timeSeconds: state.phases[phase.id] ?? null, analysis: state.phaseResults[phase.id] ? { frameTimeSeconds: state.phaseResults[phase.id].time, poseFound: state.phaseResults[phase.id].found, throwingElbowDegrees: state.phaseResults[phase.id].angle, armLandmarksVisible: state.phaseResults[phase.id].visible } : null })),
     checkpoints: CHECKS.map(check => ({ id: check.id, phase: check.phase, title: check.title, rating: state.ratings[check.id] || 'unreviewed' })),
     notes: $('notes').value.trim(), measurement: state.points.length === 3 ? { degrees: Number.parseInt($('stage-angle').textContent, 10), videoTimeSeconds: video.currentTime, points: state.points } : null,
     poseFrame: state.pose ? { timeSeconds: state.pose.time, throwingElbowDegrees: jointAngle(...($('hand-select').value === 'right' ? [12,14,16] : [11,13,15]).map(index => state.pose.landmarks[index])) } : null
@@ -375,6 +503,7 @@ $('export-btn').addEventListener('click', () => {
 
 restoreReview();
 renderPhases();
+renderThrowAnalysis();
 renderChecks();
 renderSources();
 renderReference();
