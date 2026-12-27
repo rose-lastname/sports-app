@@ -46,3 +46,18 @@ POSE_API_ENV_FILE=/path/to/fencingai-starter/.claude/skills/fencingai-pose3d/.en
 On Windows PowerShell, set `$env:POSE_API_ENV_FILE='C:\path\to\fencingai-starter\.claude\skills\fencingai-pose3d\.env'`, then run `node server.js`. The key stays on the local server and is never sent to the browser. GitHub Pages cannot run this backend; the 2D reviewer works there, while FencingAI requires the local server.
 
 Load a video, choose a time range, select an athlete after **Find athlete**, and **Preview cost**. **Run 3D analysis** then submits the video to FencingAI. A result can also be imported from JSON. FencingAI returns 3D joint coordinates; ThrowLab calculates 3D elbow/shoulder angles, torso tilt, shoulder–hip separation, and wrist speed in m/s from them. A read-only key check succeeded earlier, but a paid full-video FencingAI job has not been verified here.
+
+
+## Practice exercises and recorded 3D review
+
+Practice offers five-rep shadow throws, bodyweight squats, and push-ups. Squats and push-ups require a visible top position, a bend below 110 degrees, and a return above 155 degrees; tracking gaps reset an unfinished rep. Push-ups also check torso orientation and shoulder–hip–ankle alignment. These are prototype movement checks, not validated form grades. Scores use range, consistency/alignment, and visibility; three decimals are formatting only.
+
+Stop set cancels pending camera startup, closes tracks immediately, and waits at most two seconds for recording finalization. A browser that fails to finalize may leave a truncated replay. The ground under the local mannequin is an approximate visual support plane, not a measured floor.
+
+After a recording, choose **Review with FencingAI 3D**. This saves the exercise clip as a trial and opens the existing athlete selection and cost-preview workflow. No upload happens until you request it. Returned 3D data powers joint measurements and a squat/push-up bend-return review with seekable timestamps. The public GitHub Pages site cannot hold the private API key or run this backend; use the local server or deploy the backend separately.
+
+Verification: JavaScript syntax checks; mocked five-throw regression; immediate camera stop; recorder-finalization timeout; cancellation while camera permission is pending; full exercise cycles and occlusion reset. Real-camera exercise accuracy and a paid FencingAI inference job still require live validation.
+
+Practice progress is saved under `throwlab.practice-progress.v1` in localStorage: 100 points per completed set, 25 first-set daily bonus, 500 points per level, consecutive local-day streak, and milestones. Stopping a partial set earns no points. Rewards do not depend on the estimated form grade. Clearing browser site data resets progress; devices do not sync.
+
+Run the practice regression checks with `node practice-tests.cjs`. Mobile layout checked at 390px with no horizontal overflow.

@@ -153,6 +153,7 @@ function loadVideo(file) {
   resetMotionAnalysis();
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   state.file = file;
+  state.practiceDuration = null;
   activateWorkspaceTab('review');
   state.source = pendingSource;
   pendingSource = null;

@@ -20,8 +20,9 @@ async function checkFencingBackend() {
   updateFencingButtons();
 }
 function fencingSettings() {
+  const duration=Number.isFinite(video.duration)?video.duration:state.practiceDuration;
   const start = Number($('fencing-start').value), end = Number($('fencing-end').value), fps = Number($('fencing-fps').value);
-  if (!state.file || !Number.isFinite(video.duration) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > video.duration + 0.05 || end - start > 60.001 || ![10, 15, 30].includes(fps)) return null;
+  if (!state.file || !Number.isFinite(duration) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > duration + 0.05 || end - start > 60.001 || ![10, 15, 30].includes(fps)) return null;
   return { start, end, fps };
 }
 function selectedPerson() { const value = $('fencing-person').value; return value === '' ? null : fencingPeople[Number(value)] || null; }
@@ -109,7 +110,8 @@ function fencingMetrics(frame, previous, names) {
   }
   const oldWrist = previous?.joints?.[wristIndex], dt = frame.time - (previous?.time ?? frame.time);
   if (!frame.interpolated && !previous?.interpolated && [wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.round(Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt * 10) / 10;
-  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed, separation };
+  const knee=joint3dAngle(hip,frame.joints?.[jointIndex(names, `${side}_knee`)],frame.joints?.[jointIndex(names, `${side}_ankle`)]);
+  return { elbow: elbowAngle, shoulder: shoulderAngle, knee, torso, speed, separation };
 }
 
 function importFencingResult(payload, requestedStart = Number($('fencing-start').value) || 0) {
@@ -128,6 +130,7 @@ function importFencingResult(payload, requestedStart = Number($('fencing-start')
   state.motionSource = 'fencing';
   lastRenderedFrameKey = '';
   renderMotionSummary();
+  renderFencingExerciseReview(frames);
   renderMotionAt(video.currentTime || 0);
   if (typeof snapshotActiveTrial === 'function') snapshotActiveTrial();
   fencingStatus(`Loaded ${frames.length} FencingAI 3D frames. Play or scrub the video to see the overlay and measurements.`);
@@ -196,6 +199,7 @@ function refreshFencingMeasurements() {
   for (let i = 0; i < analysis.frames.length; i++) Object.assign(analysis.frames[i], fencingMetrics(analysis.frames[i], analysis.frames[i - 1], analysis.names));
 }
 function resetFencingAnalysis() {
+  $('fencing-exercise-review').hidden=true;
   fencingGeneration++;
   fencingBusy = false; fencingPeople = []; fencingPrice = null;
   $('fencing-person').innerHTML = '<option value="">Choose athlete</option>';
@@ -223,3 +227,28 @@ video.addEventListener('loadedmetadata', () => {
 });
 updateFencingButtons();
 checkFencingBackend();
+
+function renderFencingExerciseReview(frames){
+  const panel=$('fencing-exercise-review');panel.replaceChildren();
+  const exercise=state.source?.exercise;
+  panel.hidden=!['squat','pushup'].includes(exercise);if(panel.hidden)return;
+  const metric=exercise==='squat'?'knee':'elbow';
+  let ready=false,bottom=null,last=null;const reps=[];
+  for(const frame of frames){
+    const angle=frame[metric];
+    if(!frame.detected||frame.interpolated||!Number.isFinite(angle)||(last!==null&&frame.time-last>.5)){ready=false;bottom=null;last=frame.time;continue;}
+    last=frame.time;
+    if(!bottom&&angle>155)ready=true;
+    if(ready&&!bottom&&angle<110)bottom={time:frame.time,angle};
+    else if(bottom){
+      if(angle<bottom.angle)bottom={time:frame.time,angle};
+      if(angle>155){reps.push(bottom);bottom=null;ready=false;}
+    }
+  }
+  const title=document.createElement('h3');title.textContent=`FencingAI ${exercise==='squat'?'squat':'push-up'} review · ${reps.length} bend/return cycles`;panel.append(title);
+  const note=document.createElement('p');note.textContent='Cycles use 3D joint angles, excluding missing and interpolated frames. Check each movement in the video; these thresholds are not a validated form grade.';panel.append(note);
+  for(const [i,rep] of reps.entries()){
+    const button=document.createElement('button');button.type='button';button.textContent=`Rep ${i+1} · ${timecode(rep.time)} · ${metric} ${rep.angle.toFixed(1)}°`;
+    button.addEventListener('click',()=>{video.pause();video.currentTime=rep.time;});panel.append(button);
+  }
+}
