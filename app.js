@@ -43,6 +43,9 @@ let toastTimer;
 let poseLandmarker;
 let poseLandmarkerPromise;
 let analysisRun = 0;
+let analysisBusy = false;
+let poseMode = 'IMAGE';
+let poseModeQueue = Promise.resolve();
 
 function notify(message) {
   const toast = $('toast');
@@ -89,9 +92,9 @@ function restoreReview() {
 function renderPhases() {
   $('phase-list').innerHTML = PHASES.map((phase, index) => {
     const marked = state.phases[phase.id];
-    return `<div class="phase-item"><span class="phase-index">${String(index + 1).padStart(2, '0')}</span><div class="phase-info"><strong>${phase.label}</strong><small>${phase.cue}</small></div>${Number.isFinite(marked) ? `<button class="phase-jump" data-jump="${phase.id}" title="Jump to ${phase.label}" aria-label="Jump to ${phase.label}">↗</button><span class="phase-time">${timecode(marked)}</span>` : ''}<button class="phase-mark" data-mark="${phase.id}" ${state.file ? '' : 'disabled'}>${Number.isFinite(marked) ? 'Update' : 'Mark'}</button></div>`;
+    return `<div class="phase-item"><span class="phase-index">${String(index + 1).padStart(2, '0')}</span><div class="phase-info"><strong>${phase.label}</strong><small>${phase.cue}</small></div>${Number.isFinite(marked) ? `<button class="phase-jump" data-jump="${phase.id}" title="Jump to ${phase.label}" aria-label="Jump to ${phase.label}">↗</button><span class="phase-time">${timecode(marked)}</span>` : ''}<button class="phase-mark" data-mark="${phase.id}" ${state.file && !analysisBusy ? '' : 'disabled'}>${Number.isFinite(marked) ? 'Update' : 'Mark'}</button></div>`;
   }).join('');
-  $('analyze-throw-btn').disabled = !state.file || !PHASES.some(phase => Number.isFinite(state.phases[phase.id]));
+  $('analyze-throw-btn').disabled = !state.file || analysisBusy || !PHASES.some(phase => Number.isFinite(state.phases[phase.id]));
 }
 
 function renderThrowAnalysis() {
@@ -124,6 +127,7 @@ function loadVideo(file) {
     notify('Choose an MP4, MOV, or WebM video.');
     return;
   }
+  resetMotionAnalysis();
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   state.file = file;
   state.source = pendingSource;
@@ -144,6 +148,7 @@ function loadVideo(file) {
   $('video-status').textContent = file.name.length > 27 ? `${file.name.slice(0, 24)}…` : file.name;
   $('tool-hint').textContent = 'Use the timeline to find each phase';
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn']) $(id).disabled = false;
+  $('scan-video-btn').disabled = false;
   renderPhases();
   renderThrowAnalysis();
   $('throw-analysis-status').textContent = 'Mark at least one moment, then analyze it.';
@@ -156,6 +161,7 @@ function loadVideo(file) {
 
 function removeVideo() {
   if (!state.file) return;
+  resetMotionAnalysis();
   analysisRun++;
   video.pause();
   video.removeAttribute('src');
@@ -189,6 +195,7 @@ function removeVideo() {
   drawAngle();
   drawPose();
   saveReview();
+  updateFencingButtons();
   notify('Video removed from the app. Your original file is untouched.');
 }
 
@@ -242,7 +249,7 @@ function drawPose() {
 
 function jointAngle(a, b, c) {
   if (![a,b,c].every(p => p && (p.visibility ?? 1) > 0.5)) return null;
-  const u = [a.x-b.x, a.y-b.y], v = [c.x-b.x, c.y-b.y];
+  const u = [(a.x-b.x)*video.videoWidth, (a.y-b.y)*video.videoHeight], v = [(c.x-b.x)*video.videoWidth, (c.y-b.y)*video.videoHeight];
   const length = Math.hypot(...u) * Math.hypot(...v);
   return length ? Math.round(Math.acos(Math.max(-1,Math.min(1,(u[0]*v[0]+u[1]*v[1])/length))) * 180 / Math.PI) : null;
 }
@@ -260,6 +267,15 @@ async function getPoseLandmarker() {
     })().catch(error => { poseLandmarkerPromise = null; throw error; });
   }
   return poseLandmarkerPromise;
+}
+
+async function setPoseMode(mode) {
+  const model = await getPoseLandmarker();
+  poseModeQueue = poseModeQueue.catch(() => {}).then(async () => {
+    if (poseMode !== mode) { await model.setOptions({ runningMode: mode }); poseMode = mode; }
+  });
+  await poseModeQueue;
+  return model;
 }
 
 function armMetrics(landmarks) {
@@ -282,13 +298,15 @@ function showPoseMetrics(landmarks, time) {
 }
 
 async function analyzeFrame() {
+  if (analysisBusy) { notify('Finish the current scan first.'); return; }
   if (!state.file || video.readyState < 2) { notify('Wait for the video frame to load.'); return; }
+  analysisBusy = true;
   video.pause();
   const run = analysisRun;
   const button = $('analyze-btn'); button.disabled = true; button.innerHTML = '✦ <span>Analyzing…</span>';
   $('metrics-content').innerHTML = '<p>Loading pose model and reading this frame…</p>';
   try {
-    const model = await getPoseLandmarker();
+    const model = await setPoseMode('IMAGE');
     if (run !== analysisRun) return;
     const landmarks = model.detect(video).landmarks?.[0] || null;
     state.pose = landmarks ? { time: video.currentTime, landmarks } : null;
@@ -298,7 +316,7 @@ async function analyzeFrame() {
     if (run !== analysisRun) return;
     $('metrics-content').innerHTML = '<p>Pose model could not load. Check your connection and try again. Manual review still works.</p>';
     notify('Pose analysis unavailable right now.');
-  } finally { button.disabled = !state.file; button.innerHTML = '✦ <span>Analyze frame</span>'; }
+  } finally { analysisBusy = false; button.disabled = !state.file; button.innerHTML = '✦ <span>Analyze frame</span>'; renderPhases(); }
 }
 
 function frameThumbnail(landmarks) {
@@ -351,8 +369,10 @@ async function inspectPhase(id) {
 }
 
 async function analyzeThrow() {
+  if (analysisBusy) { notify('Finish the current scan first.'); return; }
   const marked = PHASES.filter(phase => Number.isFinite(state.phases[phase.id]));
   if (!state.file || !marked.length || video.readyState < 2) { notify('Load a video and mark a moment first.'); return; }
+  analysisBusy = true;
   const run = analysisRun;
   video.pause();
   const button = $('analyze-throw-btn');
@@ -360,7 +380,7 @@ async function analyzeThrow() {
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn']) $(id).disabled = true;
   try {
     $('throw-analysis-status').textContent = 'Loading pose model…';
-    const model = await getPoseLandmarker();
+    const model = await setPoseMode('IMAGE');
     if (run !== analysisRun) return;
     state.phaseResults = {};
     for (const [index, phase] of marked.entries()) {
@@ -379,6 +399,7 @@ async function analyzeThrow() {
     $('throw-analysis-status').textContent = 'Analysis stopped. Check the video and connection, then try again.';
     notify('Could not analyze the marked moments.');
   } finally {
+    analysisBusy = false;
     button.textContent = '✦ Analyze marked moments';
     if (run === analysisRun) {
       renderPhases();
@@ -454,7 +475,7 @@ canvas.addEventListener('click', event => { if (!state.measuring) return; video.
 $('phase-list').addEventListener('click', event => { const mark = event.target.closest('[data-mark]'); const jump = event.target.closest('[data-jump]'); if (mark && state.file) { state.phases[mark.dataset.mark] = video.currentTime; delete state.phaseResults[mark.dataset.mark]; renderPhases(); renderThrowAnalysis(); saveReview(); notify('Moment marked.'); } if (jump) { video.currentTime = state.phases[jump.dataset.jump]; video.pause(); } });
 $('checklist').addEventListener('click', event => { const button = event.target.closest('[data-rate]'); if (!button) return; const { rate, value } = button.dataset; if (state.ratings[rate] === value) delete state.ratings[rate]; else state.ratings[rate] = value; renderChecks(); saveReview(); });
 for (const id of ['angle-select', 'hand-select', 'thrower-name', 'notes']) $(id).addEventListener('input', saveReview);
-$('hand-select').addEventListener('change', () => { state.phaseResults = {}; renderThrowAnalysis(); $('throw-analysis-status').textContent = 'Throwing hand changed. Analyze marked moments again.'; if (state.pose) showPoseMetrics(state.pose.landmarks, state.pose.time); });
+$('hand-select').addEventListener('change', () => { state.phaseResults = {}; renderThrowAnalysis(); $('throw-analysis-status').textContent = 'Throwing hand changed. Analyze marked moments again.'; if (state.pose) showPoseMetrics(state.pose.landmarks, state.pose.time); refreshMotionMeasurements(); });
 
 let cameraStream = null;
 let recorder = null;
@@ -539,7 +560,8 @@ $('export-btn').addEventListener('click', () => {
     phases: PHASES.map(phase => ({ id: phase.id, label: phase.label, timeSeconds: state.phases[phase.id] ?? null, analysis: state.phaseResults[phase.id] ? { frameTimeSeconds: state.phaseResults[phase.id].time, poseFound: state.phaseResults[phase.id].found, throwingElbowDegrees: state.phaseResults[phase.id].angle, armLandmarksVisible: state.phaseResults[phase.id].visible } : null })),
     checkpoints: CHECKS.map(check => ({ id: check.id, phase: check.phase, title: check.title, rating: state.ratings[check.id] || 'unreviewed' })),
     notes: $('notes').value.trim(), measurement: state.points.length === 3 ? { degrees: Number.parseInt($('stage-angle').textContent, 10), videoTimeSeconds: video.currentTime, points: state.points } : null,
-    poseFrame: state.pose ? { timeSeconds: state.pose.time, throwingElbowDegrees: jointAngle(...($('hand-select').value === 'right' ? [12,14,16] : [11,13,15]).map(index => state.pose.landmarks[index])) } : null
+    poseFrame: state.pose ? { timeSeconds: state.pose.time, throwingElbowDegrees: jointAngle(...($('hand-select').value === 'right' ? [12,14,16] : [11,13,15]).map(index => state.pose.landmarks[index])) } : null,
+    fullVideoAnalysis: exportMotionData()
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
