@@ -142,7 +142,7 @@ function practiceSummary() {
   const h=document.createElement('h3');h.textContent=`Set complete · ${score.toFixed(3)} / 100`;result.append(h);
   const lead=document.createElement('p');lead.textContent=practiceCritiques.length?`${practiceCritiques.length} moment${practiceCritiques.length===1?'':'s'} to review in the replay.`:'All five counted reps met the drill’s visible range and balance checks. Review them yourself too.';result.append(lead);
   const list=document.createElement('div');list.className='practice-critique-list';
-  for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.addEventListener('click',()=>{if(practiceBlob){practiceVideo.currentTime=critique.time;practiceVideo.pause();practiceReplayUpdate();}});list.append(button); }
+  for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.disabled=!practiceBlob;button.addEventListener('click',()=>{if(practiceBlob){practiceVideo.currentTime=critique.time;practiceVideo.pause();practiceReplayUpdate();}});list.append(button); }
   result.append(list);
   const first=practiceCritiques[0];
   const reaction=score>=85?'Great job on this set.':score>=65?'Solid set; there is one area to sharpen.':'Good effort. Let’s clean up the next set.';
@@ -165,7 +165,7 @@ function practiceSummary() {
     });
   }
 }
-async function practiceFinish(completed=false) {
+async function practiceFinish(completed=false, failure='') {
   if (practiceFinishing) return;
   practiceFinishing=true;const generation=++practiceGeneration;
   if (practiceFrameId!=null) { practiceVideo.cancelVideoFrameCallback?.(practiceFrameId);practiceFrameId=null; }
@@ -182,8 +182,8 @@ async function practiceFinish(completed=false) {
   if (poseLandmarker) try { await setPoseMode('IMAGE'); } catch (_) { /* Next analysis retries. */ }
   if (generation!==practiceGeneration) return;
   analysisBusy=false;renderPhases();$('practice-start').disabled=false;$('practice-stop').disabled=true;
-  if (completed && practiceReps.length===5) { practiceSummary();$('practice-status').textContent='Five reps counted. Play the replay to see annotated review moments.'; }
-  else $('practice-status').textContent=`Set stopped at ${practiceReps.length} / 5. No grade was issued.`;
+  if (completed && practiceReps.length===5) { practiceSummary();$('practice-status').textContent=practiceBlob?'Five reps counted. Play the replay to see annotated review moments.':'Five reps counted. Video replay is unavailable in this browser; review the coach notes.'; }
+  else $('practice-status').textContent=failure || `Set stopped at ${practiceReps.length} / 5. No grade was issued.`;
   practiceFinishing=false;practiceReplayUpdate();
 }
 async function practiceStart() {
@@ -222,8 +222,8 @@ async function practiceStart() {
     practiceFrameId=practiceVideo.requestVideoFrameCallback(onFrame);
   } catch(error) {
     if(generation!==practiceGeneration)return;
-    $('practice-status').textContent=error.name==='NotAllowedError'?'Camera permission was denied. Allow camera access and retry.':`${error.message} Use HTTPS or localhost for camera access.`;
-    await practiceFinish(false);
+    const message=error.name==='NotAllowedError'?'Camera permission was denied. Allow camera access and retry.':`${error.message} Use HTTPS or localhost for camera access.`;
+    await practiceFinish(false,message);
   }
 }
 $('practice-start').addEventListener('click',practiceStart);
@@ -232,6 +232,7 @@ $('practice-view').addEventListener('change',()=>practiceDrawMannequin(practiceP
 $('practice-replay-play').addEventListener('click',()=>practiceVideo.paused?practiceVideo.play():practiceVideo.pause());
 $('practice-replay-timeline').addEventListener('input',event=>{if(practiceVideo.duration)practiceVideo.currentTime=Number(event.target.value)/1000*practiceVideo.duration;});
 practiceVideo.addEventListener('timeupdate',practiceReplayUpdate);
+practiceVideo.addEventListener('loadedmetadata',practiceReplayUpdate);
 practiceVideo.addEventListener('seeked',practiceReplayUpdate);
 practiceVideo.addEventListener('play',practiceReplayUpdate);
 practiceVideo.addEventListener('pause',practiceReplayUpdate);

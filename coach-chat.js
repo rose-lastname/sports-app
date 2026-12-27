@@ -27,10 +27,10 @@ function coachData() {
     source: state.motionSource === 'fencing' ? '3D FencingAI' : 'local 2D' };
 }
 function coachContextUpdate() {
-  const data = coachData();
   if (!state.file) { coachContextLabel.textContent = 'No trial loaded'; return; }
-  const title = data.trial?.source?.title || data.trial?.file?.name || state.file.name;
-  coachContextLabel.textContent = `${title} · ${timecode(data.at)} · ${data.frames.length ? `${data.frames.length} frames · ${data.source}` : 'not scanned'}`;
+  const trial = activeTrial(), frames = motionFrames();
+  const title = trial?.source?.title || trial?.file?.name || state.file.name;
+  coachContextLabel.textContent = `${title} · ${timecode(video.currentTime || 0)} · ${frames.length ? `${frames.length} frames · ${state.motionSource === 'fencing' ? '3D FencingAI' : 'local 2D'}` : 'not scanned'}`;
 }
 function coachResponse(question) {
   const q = question.toLowerCase();
