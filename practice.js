@@ -69,10 +69,28 @@ function practiceDrawArrow(ctx, from, to) {
   ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
   ctx.beginPath();ctx.moveTo(to.x,to.y);ctx.lineTo(to.x-size*Math.cos(angle-.55),to.y-size*Math.sin(angle-.55));ctx.moveTo(to.x,to.y);ctx.lineTo(to.x-size*Math.cos(angle+.55),to.y-size*Math.sin(angle+.55));ctx.stroke();
 }
+function practiceReplayDuration() {
+  return Number.isFinite(practiceVideo.duration) && practiceVideo.duration > 0 ? practiceVideo.duration : (practiceSamples.at(-1)?.time || 0);
+}
+function practiceClearAnnotations() {
+  replayCtx.clearRect(0,0,replayCanvas.width,replayCanvas.height);
+  $('practice-playback-note').textContent = 'Select a review moment or play the set.';
+}
+function practiceSeek(seconds) {
+  if (!practiceBlob || !Number.isFinite(seconds)) return;
+  activateWorkspaceTab('practice');
+  practiceVideo.pause();
+  practiceClearAnnotations();
+  practiceVideo.currentTime = practiceClamp(seconds,0,practiceReplayDuration());
+  practiceReplayUpdate();
+  $('practice-panel').scrollIntoView({behavior:'smooth',block:'start'});
+}
 function practiceReplayUpdate() {
+  practiceClearAnnotations();
   if (!practiceBlob || !practiceVideo.videoWidth) return;
   const seconds=practiceVideo.currentTime||0, closest=practiceSamples.reduce((best,item)=>!best||Math.abs(item.time-seconds)<Math.abs(best.time-seconds)?item:best,null);
-  practiceDrawMannequin(closest?.world||null);
+  practicePose=closest?.world||null;
+  practiceDrawMannequin(practicePose);
   const w=replayCanvas.width,h=replayCanvas.height;
   replayCtx.clearRect(0,0,w,h);
   const critique=practiceCritiques.find(item=>Math.abs(item.time-seconds)<.8);
@@ -89,7 +107,7 @@ function practiceReplayUpdate() {
       practiceDrawArrow(replayCtx,{x:p.x+70,y:p.y-65},{x:p.x+20,y:p.y-20});
     }
   }
-  const fraction=practiceVideo.duration?seconds/practiceVideo.duration:0;
+  const fraction=practiceReplayDuration()?seconds/practiceReplayDuration():0;
   $('practice-replay-timeline').value=Math.round(fraction*1000);
   $('practice-replay-time').textContent=timecode(seconds);
   $('practice-replay-play').textContent=practiceVideo.paused?'Play replay':'Pause replay';
@@ -142,7 +160,7 @@ function practiceSummary() {
   const h=document.createElement('h3');h.textContent=`Set complete · ${score.toFixed(3)} / 100`;result.append(h);
   const lead=document.createElement('p');lead.textContent=practiceCritiques.length?`${practiceCritiques.length} moment${practiceCritiques.length===1?'':'s'} to review in the replay.`:'All five counted reps met the drill’s visible range and balance checks. Review them yourself too.';result.append(lead);
   const list=document.createElement('div');list.className='practice-critique-list';
-  for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.disabled=!practiceBlob;button.addEventListener('click',()=>{if(practiceBlob){practiceVideo.currentTime=critique.time;practiceVideo.pause();practiceReplayUpdate();}});list.append(button); }
+  for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.disabled=!practiceBlob;button.addEventListener('click',()=>{practiceSeek(critique.time);});list.append(button); }
   result.append(list);
   const first=practiceCritiques[0];
   const reaction=score>=85?'Great job on this set.':score>=65?'Solid set; there is one area to sharpen.':'Good effort. Let’s clean up the next set.';
@@ -190,6 +208,7 @@ async function practiceStart() {
   if (analysisBusy || practiceStream || practiceFinishing) { notify('Finish the current recording or analysis first.'); return; }
   const generation=++practiceGeneration;
   if (practiceUrl) { URL.revokeObjectURL(practiceUrl);practiceUrl=null; }
+  practiceClearAnnotations();
   practiceBlob=null;practiceChunks=[];practiceSamples=[];practiceReps=[];practiceCritiques=[];practicePose=null;practiceScore=null;practiceStage='waiting';practiceDraft=null;practiceLastWrist=null;practiceLastRepAt=-Infinity;practiceLastAt=0;practiceLastAnalyzeAt=-Infinity;
   $('practice-result').innerHTML='<p>The set summary appears after five counted reps.</p>';
   $('practice-count').innerHTML='0 / 5 <small>REPS</small>';
@@ -234,7 +253,7 @@ practiceCanvas.addEventListener('pointerdown',event=>{mannequinDrag=event.client
 practiceCanvas.addEventListener('pointermove',event=>{if(mannequinDrag===null)return;practiceYaw+=(event.clientX-mannequinDrag)*.7;mannequinDrag=event.clientX;practiceDrawMannequin(practicePose);});
 for(const name of ['pointerup','pointercancel'])practiceCanvas.addEventListener(name,()=>{mannequinDrag=null;});
 $('practice-replay-play').addEventListener('click',()=>practiceVideo.paused?practiceVideo.play():practiceVideo.pause());
-$('practice-replay-timeline').addEventListener('input',event=>{if(practiceVideo.duration)practiceVideo.currentTime=Number(event.target.value)/1000*practiceVideo.duration;});
+$('practice-replay-timeline').addEventListener('input',event=>{practiceSeek(Number(event.target.value)/1000*practiceReplayDuration());});
 practiceVideo.addEventListener('timeupdate',practiceReplayUpdate);
 practiceVideo.addEventListener('loadedmetadata',practiceReplayUpdate);
 practiceVideo.addEventListener('seeked',practiceReplayUpdate);
@@ -250,3 +269,16 @@ $('practice-save-video').addEventListener('click',()=>{
 });
 document.addEventListener('throwlab:tab-changed',event=>{if(event.detail.name!=='practice'&&practiceStream)practiceFinish(false);});
 practiceDrawMannequin(null);
+
+practiceVideo.addEventListener('seeking',practiceClearAnnotations);
+practiceVideo.addEventListener('emptied',practiceClearAnnotations);
+let practiceReplayAnimation = null;
+function practiceReplayTick() {
+  practiceReplayAnimation = null;
+  if (!practiceBlob || practiceVideo.paused || practiceVideo.ended) return;
+  practiceReplayUpdate();
+  practiceReplayAnimation = requestAnimationFrame(practiceReplayTick);
+}
+practiceVideo.addEventListener('play',()=>{if(practiceReplayAnimation===null)practiceReplayTick();});
+for(const event of ['pause','ended'])practiceVideo.addEventListener(event,()=>{if(practiceReplayAnimation!==null)cancelAnimationFrame(practiceReplayAnimation);practiceReplayAnimation=null;practiceReplayUpdate();});
+$('practice-next-moment').addEventListener('click',()=>{const next=practiceCritiques.find(item=>item.time>practiceVideo.currentTime+.05);practiceSeek(next?.time ?? practiceReplayDuration());});
