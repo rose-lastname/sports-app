@@ -16,6 +16,7 @@ const mime = {
   'fencingai.js': 'text/javascript; charset=utf-8',
   'live-analysis.js': 'text/javascript; charset=utf-8',
   'workspace-upgrade.js': 'text/javascript; charset=utf-8',
+  'cue-replay.js': 'text/javascript; charset=utf-8',
   'cue-lab.js': 'text/javascript; charset=utf-8',
   'coach-chat.js': 'text/javascript; charset=utf-8',
   'practice.js': 'text/javascript; charset=utf-8',

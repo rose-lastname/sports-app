@@ -323,9 +323,11 @@ async function scanFullVideo() {
           if (!frames.length || time > frames[frames.length - 1].time + 0.0005) {
             const stamp = Math.max(poseTimestampMs + 1, session.timestampBase + Math.round(time * 1000));
             poseTimestampMs = stamp;
-            const pose = compactPose(model.detectForVideo(video, stamp).landmarks?.[0]);
+            const result = model.detectForVideo(video, stamp);
+            const pose = compactPose(result.landmarks?.[0]);
+            const world = result.worldLandmarks?.[0]?.map(p=>({x:p.x,y:p.y,z:p.z})) || null;
             const previous = frames[frames.length - 1];
-            const frame = { time, pose, detected: Boolean(pose), ...localMetrics(pose, previous, time) };
+            const frame = { time, pose, world, detected: Boolean(pose), ...localMetrics(pose, previous, time) };
             frames.push(frame);
             state.pose = pose ? { time: video.currentTime, landmarks: pose } : null;
             drawPose();

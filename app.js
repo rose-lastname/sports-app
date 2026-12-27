@@ -539,7 +539,7 @@ async function openRecorder() {
   $('start-record-btn').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Camera recording is unavailable in this browser or page context.');
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: cameraFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const stream = await requestFacingCamera(cameraFacing,1280,720);
     if (openId !== cameraOpenId) { stream.getTracks().forEach(track => track.stop()); return; }
     cameraStream = stream;
     configureCameraZoom(stream, "record");
@@ -591,7 +591,8 @@ function startRecording() {
     recordedChunks = [];
   };
   recorder.start(250);
-  $('flip-record-camera').disabled = true;
+  $('flip-record-camera').disabled = false;
+  $('flip-record-camera').title = 'Save this segment and switch cameras';
   $('record-status').textContent = '● Recording — throw when ready.';
   $('record-status').classList.add('recording-live');
   $('start-record-btn').disabled = true;
@@ -674,25 +675,72 @@ new ResizeObserver(resizeCanvas).observe(canvas);
 window.addEventListener('beforeunload', () => { if (state.objectUrl) URL.revokeObjectURL(state.objectUrl); });
 
 $('open-practice').addEventListener('click',()=>{activateWorkspaceTab('practice');$('practice-panel').scrollIntoView({behavior:'smooth',block:'start'});});
+async function requestFacingCamera(facing,width=960,height=720){
+  const video={facingMode:{exact:facing},width:{ideal:width},height:{ideal:height}};
+  try{return await navigator.mediaDevices.getUserMedia({video,audio:false});}
+  catch(error){
+    if(!['OverconstrainedError','NotFoundError'].includes(error.name))throw error;
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:width},height:{ideal:height}},audio:false});
+    notify('The requested camera is unavailable. Using the available camera.');return stream;
+  }
+}
 $('flip-record-camera').addEventListener('click',async()=>{
- if(recorder?.state==='recording')return;
- $('flip-record-camera').disabled=true;
- await stopLivePose();
- cameraStream?.getTracks().forEach(track=>track.stop());
- cameraFacing=cameraFacing==='user'?'environment':'user';
- analysisBusy=false;
- await openRecorder();
- $('flip-record-camera').disabled=false;
+  const button=$('flip-record-camera');button.disabled=true;
+  const openId=cameraOpenId;
+  try{
+    if(recorder?.state==='recording'){
+      const recording=recorder;useRecording=true;
+      await new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(new Error('Recording did not finish saving. Stop and retry the camera switch.')),3000);
+        recording.addEventListener('stop',()=>{clearTimeout(timeout);resolve();},{once:true});recording.stop();
+      });
+    }
+    if(openId!==cameraOpenId)return;
+    cameraStream?.getTracks().forEach(track=>track.stop());cameraStream=null;
+    $('camera-preview').srcObject=null;
+    await stopLivePose();
+    if(openId!==cameraOpenId)return;
+    cameraFacing=cameraFacing==='user'?'environment':'user';
+    $('stop-record-btn').disabled=true;$('record-status').classList.remove('recording-live');
+    analysisBusy=false;await openRecorder();
+  }catch(error){notify(error.message);}
+  finally{button.disabled=false;}
 });
 
-function configureCameraZoom(stream, prefix) {
-  const track=stream.getVideoTracks()[0], slider=$(prefix+'-zoom'), output=$(prefix+'-zoom-value'), note=$(prefix+'-zoom-note');
-  const range=track.getCapabilities?.().zoom;
-  slider.disabled=!range;
-  if(!range){output.textContent='1×';note.textContent='This camera does not expose zoom. Move the phone back for a wider view.';slider.oninput=null;return;}
-  slider.min=range.min;slider.max=range.max;slider.step=range.step||.1;
-  slider.value=track.getSettings().zoom??range.min;
-  output.textContent=Number(slider.value).toFixed(1)+'×';
-  note.textContent='Slide left for the widest supported view.';
-  slider.oninput=async()=>{const zoom=Number(slider.value);try{await track.applyConstraints({advanced:[{zoom}]});output.textContent=zoom.toFixed(1)+'×';}catch(_){note.textContent='The camera could not apply that zoom level.';}};
+const cameraZoomBindings=new Map();
+function configureCameraZoom(stream,prefix){
+  const track=stream.getVideoTracks()[0],slider=$(prefix+'-zoom'),output=$(prefix+'-zoom-value'),note=$(prefix+'-zoom-note');
+  const binding={};cameraZoomBindings.set(prefix,binding);
+  let range;try{range=track?.getCapabilities?.().zoom;}catch(_){}
+  slider.oninput=null;slider.disabled=true;
+  if(!range||!Number.isFinite(range.min)||!Number.isFinite(range.max)||range.max<=range.min){
+    output.textContent='1×';note.textContent='This camera does not expose adjustable zoom. Move the phone back for a wider view.';return;
+  }
+  const step=range.step>0?range.step:.1;
+  slider.min=range.min;slider.max=range.max;slider.step=step;
+  let applied=track.getSettings().zoom??range.min,desired=applied,busy=false;
+  slider.value=applied;output.textContent=Number(applied).toFixed(2)+'×';slider.disabled=false;
+  note.textContent=`Camera range ${range.min}×–${range.max}×. Slide left for the widest supported view.`;
+  slider.oninput=async()=>{
+    desired=Math.max(range.min,Math.min(range.max,range.min+Math.round((Number(slider.value)-range.min)/step)*step));
+    if(busy)return;busy=true;
+    try{
+      while(cameraZoomBindings.get(prefix)===binding&&track.readyState!=='ended'){
+        const requested=desired;
+        try{
+          await track.applyConstraints({advanced:[{zoom:requested}]});
+          if(cameraZoomBindings.get(prefix)!==binding||track.readyState==='ended')return;
+          const actual=track.getSettings().zoom;
+          if(Number.isFinite(actual)){applied=actual;output.textContent=actual.toFixed(2)+'×';}
+          else{applied=requested;output.textContent=requested.toFixed(2)+'× requested';}
+          note.textContent=Number.isFinite(actual)&&Math.abs(actual-requested)>step?'Camera limited the requested zoom.':`Camera range ${range.min}×–${range.max}×. Zoom applies to the live feed and recording.`;
+        }catch(_){
+          if(cameraZoomBindings.get(prefix)!==binding)return;
+          note.textContent='The camera could not apply that zoom. The previous zoom is unchanged.';
+        }
+        if(desired===requested){slider.value=applied;break;}
+      }
+    }finally{busy=false;}
+  };
+  track.addEventListener?.('ended',()=>{if(cameraZoomBindings.get(prefix)===binding){slider.disabled=true;slider.oninput=null;note.textContent='Start the camera to adjust zoom.';}},{once:true});
 }

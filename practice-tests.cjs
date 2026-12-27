@@ -5,7 +5,7 @@ const ctx={clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke
 const $=id=>{if(!elements.has(id))elements.set(id,fake());return elements.get(id)};
 $('practice-canvas').width=640;$('practice-canvas').height=450;$('practice-replay-canvas').width=640;$('practice-replay-canvas').height=450;$('hand-select').value='right';
 const messages=[];
-const scope={$,document:{getElementById:$,createElement:()=>fake(),addEventListener(){}},getComputedStyle:()=>({getPropertyValue:()=> '#ddd'}),performance:{now:()=>0},navigator:{},window:{addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},URL,Blob,File:class{},console,setTimeout,clearTimeout,Math,Number,Date,COACH_RESOURCES:{arm:[],balance:[]},coachMessage:(role,message)=>messages.push({role,message}),timecode:x=>x.toFixed(2),renderPhases(){},poseLandmarker:null,analysisBusy:true,notify(){},activateWorkspaceTab(){},loadVideo(){},pendingSource:null,poseTimestampMs:0};
+const scope={$,document:{getElementById:$,createElement:()=>fake(),addEventListener(){}},getComputedStyle:()=>({getPropertyValue:()=> '#ddd'}),performance:{now:()=>0},navigator:{},window:{addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},URL,Blob,File:class{},console,setTimeout,clearTimeout,Math,Number,Date,COACH_RESOURCES:{arm:[],balance:[]},coachMessage:(role,message)=>messages.push({role,message}),timecode:x=>x.toFixed(2),renderPhases(){},requestFacingCamera(){return scope.navigator.mediaDevices.getUserMedia()},poseLandmarker:null,analysisBusy:true,notify(){},activateWorkspaceTab(){},loadVideo(){},pendingSource:null,poseTimestampMs:0};
 vm.createContext(scope);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'practice.js'),'utf8'),scope);
 
 (async()=>{
@@ -35,5 +35,50 @@ assert.equal(award('2026-12-31','a'),null);
 reward=award('2026-12-31','b');assert.equal(reward.earned,100);assert.equal(reward.progress.streak,1);scope.prior=reward.progress;
 reward=award('2027-01-01','c');assert.equal(reward.progress.streak,2);scope.prior=reward.progress;
 reward=award('2027-01-03','d');assert.equal(reward.progress.streak,1);assert.equal(reward.progress.best,2);assert.equal(reward.progress.points,475);
+// Throw detector rejects isolated bends, lowered-arm curls and tracking gaps.
+vm.runInContext("practiceExercise='throw';practiceReps=[];practiceLastRepAt=-Infinity;practiceResetThrow()",scope);
+function throwFrame(time,angle,{elevation=90,speed=2,x=0,confidence=.95}={}){
+ scope.m={angle,elevation,speed,relative:{x,y:0,z:0},torso:.5,tilt:10,confidence,armConfidence:confidence};scope.seconds=time;
+ vm.runInContext('practiceHandleThrow(m,seconds)',scope);
+}
+throwFrame(0,90);throwFrame(.05,160,{x:.6});assert.equal(vm.runInContext('practiceReps.length',scope),0);
+vm.runInContext('practiceResetThrow()',scope);
+throwFrame(1,90,{elevation:20});throwFrame(1.2,160,{elevation:20,x:.6});assert.equal(vm.runInContext('practiceReps.length',scope),0);
+throwFrame(2,90);throwFrame(2.05,90,{confidence:.3});throwFrame(2.2,160,{x:.6});assert.equal(vm.runInContext('practiceReps.length',scope),0);
+vm.runInContext('practiceResetThrow()',scope);
+for(let i=0;i<5;i++){let t=4+i*2;throwFrame(t,90);throwFrame(t+.04,95,{x:.03});throwFrame(t+.09,120,{x:.2});throwFrame(t+.17,160,{x:.6});}
+assert.equal(vm.runInContext('practiceReps.length',scope),5);
+// Smooth rotation must converge without overshoot and be frame-rate independent.
+let yaw60=0,yaw120=0;
+for(let n=0;n<60;n++){scope.current=yaw60;scope.dt=1000/60;yaw60=vm.runInContext('mannequinEase(current,90,dt)',scope);assert(yaw60<=90);}
+for(let n=0;n<120;n++){scope.current=yaw120;scope.dt=1000/120;yaw120=vm.runInContext('mannequinEase(current,90,dt)',scope);}
+assert(Math.abs(yaw60-yaw120)<.0001);assert(Math.abs(90-yaw60)<.01);
+// Cue Lab must not turn a 2D-only frame or interpolated frame into measured 3D.
+scope.trials=[];scope.activeTrialId=null;scope.video=fake();scope.cueAssignment=()=>({group:''});
+vm.runInContext(fs.readFileSync(require('path').join(__dirname,'cue-replay.js'),'utf8'),scope);
+scope.frame={detected:true,pose:[]};scope.data={fencing:false,trial:{throwingHand:'right'}};
+assert.equal(vm.runInContext('cueReplayWorld(frame,data)',scope),null);
+assert(vm.runInContext('cueReplayMeasurementRows(frame,null,data).every(row=>row[1]===null)',scope));
+scope.frame={detected:true,interpolated:true,world:[]};assert.equal(vm.runInContext('cueReplayWorld(frame,data)',scope),null);
+scope.frame={detected:true,joints:[[1,2,3]]};scope.data={fencing:true,trial:{motionFencing:{names:['head']}}};scope.jointIndex=(names,name)=>names.indexOf(name);
+assert.equal(vm.runInContext('cueReplayWorld(frame,data)[0].y',scope),-2);
+// Strict facing selection; only unavailable-camera failures may fall back.
+const appCode=fs.readFileSync(require('path').join(__dirname,'app.js'),'utf8');
+vm.runInContext(appCode.slice(appCode.indexOf('async function requestFacingCamera('),appCode.indexOf("$('flip-record-camera').addEventListener")),scope);
+let calls=[];scope.navigator.mediaDevices.getUserMedia=async options=>{calls.push(options);return {ok:true}};
+await vm.runInContext("requestFacingCamera('environment')",scope);assert.equal(calls[0].video.facingMode.exact,'environment');
+calls=[];scope.navigator.mediaDevices.getUserMedia=async options=>{calls.push(options);if(calls.length===1)throw Object.assign(new Error(),{name:'OverconstrainedError'});return {ok:true}};
+await vm.runInContext("requestFacingCamera('environment')",scope);assert.equal(calls.length,2);
+calls=[];scope.navigator.mediaDevices.getUserMedia=async options=>{calls.push(options);throw Object.assign(new Error(),{name:'NotAllowedError'})};
+await assert.rejects(vm.runInContext("requestFacingCamera('user')",scope));assert.equal(calls.length,1);
+// Zoom coalesces fast slider changes and clamps to hardware limits.
+vm.runInContext(appCode.slice(appCode.indexOf('const cameraZoomBindings=')),scope);
+let actualZoom=1,zoomCalls=[];const zoomTrack={readyState:'live',getCapabilities:()=>({zoom:{min:1,max:4,step:.1}}),getSettings:()=>({zoom:actualZoom}),async applyConstraints(c){zoomCalls.push(c.advanced[0].zoom);await Promise.resolve();actualZoom=c.advanced[0].zoom},addEventListener(){}};
+scope.zoomStream={getVideoTracks:()=>[zoomTrack]};vm.runInContext("configureCameraZoom(zoomStream,'practice')",scope);
+$('practice-zoom').value='2';const zooming=$('practice-zoom').oninput();$('practice-zoom').value='9';await $('practice-zoom').oninput();await zooming;
+assert.equal(actualZoom,4);assert.equal($('practice-zoom').value,4);assert.equal(zoomCalls.length,2);
+zoomTrack.getCapabilities=()=>({});vm.runInContext("configureCameraZoom(zoomStream,'record')",scope);assert.equal($('record-zoom').disabled,true);
+console.log('PASS: multi-frame throws, false-count gates, hardware zoom coalescing and limits');
+console.log('PASS: rotation easing, cue 3D validity, camera facing/fallback/denial');
 console.log('PASS: rewards, duplicate guard, same-day bonus, year boundary, streak reset; immediate track stop; recorder timeout; cancel pending camera; complete reps; occlusion reset; exercise summary');
 })().catch(e=>{console.error(e);process.exitCode=1});

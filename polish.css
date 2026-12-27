@@ -361,3 +361,27 @@ button:disabled { opacity: .45; }
 .practice-reward { padding-top:12px; color:var(--cream); font-size:14px; font-weight:600; }
 #practice-exercise-help { font-size:13px; line-height:1.5; }
 @media(max-width:520px) { .practice-progress-top { align-items:flex-start; } .practice-progress-numbers { gap:16px; } .practice-progress-numbers b { font-size:21px; } }
+.cue-replay { margin:24px 0; padding:20px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.cue-replay-head, .cue-replay-transport { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.cue-replay-head h3 { margin:0 auto 0 0; font-size:18px; font-weight:500; }
+.cue-replay label { display:grid; gap:6px; font-size:10px; letter-spacing:.05em; }
+.cue-replay select { max-width:280px; padding:8px; }
+#cue-replay-source { font-size:12px; }
+.cue-replay-layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(220px,1fr); gap:20px; align-items:center; }
+.cue-replay-stage { background:var(--shell); aspect-ratio:640/450; display:grid; place-items:center; min-width:0; }
+#cue-replay-canvas { width:100%; height:auto; display:block; touch-action:none; cursor:grab; }
+#cue-replay-canvas[hidden], #cue-replay-empty[hidden] { display:none; }
+#cue-replay-canvas:active { cursor:grabbing; }
+#cue-replay-empty { padding:24px; max-width:380px; line-height:1.6; font-size:13px; }
+.cue-replay-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:0; }
+.cue-replay-metrics dt { font-size:11px; line-height:1.4; }
+.cue-replay-metrics dd { margin:4px 0 0; font-size:18px; font-weight:500; }
+.cue-replay-transport { margin-top:16px; }
+.cue-replay-transport button { padding:9px 12px; }
+#cue-replay-timeline { flex:1; min-width:100px; accent-color:var(--cream); }
+@media(max-width:700px){ .cue-replay-layout { grid-template-columns:1fr; } .cue-replay-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } .cue-replay-metrics dd { font-size:15px; } .cue-replay-head label { max-width:100%; } .cue-replay select { max-width:100%; } }
+.cue-replay button, .cue-replay select { background:var(--deep); color:var(--cream); border:1px solid var(--line); border-radius:6px; font:inherit; font-size:12px; min-height:40px; }
+.cue-replay button { cursor:pointer; transition:background .15s ease,border-color .15s ease; }
+.cue-replay button:hover:not(:disabled) { background:var(--shell); border-color:var(--cream); }
+.cue-replay button:disabled { opacity:.4; cursor:default; }
+.cue-replay button:focus-visible, .cue-replay select:focus-visible, .cue-replay input:focus-visible { outline:2px solid var(--cream); outline-offset:3px; }

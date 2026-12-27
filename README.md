@@ -61,3 +61,14 @@ Verification: JavaScript syntax checks; mocked five-throw regression; immediate 
 Practice progress is saved under `throwlab.practice-progress.v1` in localStorage: 100 points per completed set, 25 first-set daily bonus, 500 points per level, consecutive local-day streak, and milestones. Stopping a partial set earns no points. Rewards do not depend on the estimated form grade. Clearing browser site data resets progress; devices do not sync.
 
 Run the practice regression checks with `node practice-tests.cjs`. Mobile layout checked at 390px with no horizontal overflow.
+
+
+## Cue Lab 3D replay and camera controls
+
+Cue Lab now includes a trial selector, a rotatable mannequin, frame stepping, slow motion, timeline, and release jump. The selected trial loads into the main video player; replay controls synchronize the video and pose. Readouts include both sides’ elbow, shoulder, hip and knee angles, trunk tilt, shoulder–hip separation, throwing-elbow angular velocity, and wrist speed. FencingAI uses its saved 3D joints and meters/second; new local scans retain MediaPipe world landmarks and use shoulder-relative torso-lengths/second. Old 2D-only scans need rescanning. Missing, low-visibility, and interpolated data are not displayed as measured angles.
+
+Mannequin rotation uses time-based easing and shortest-path preset transitions, with reduced-motion support. It smooths the view rotation, not measurement data.
+
+Practice throw detection now requires multiple clear frames, an elevated arm load, elbow excursion, sufficient wrist speed/travel, and a cooldown. Tracking gaps reset unfinished throws. Throws sample up to approximately 30 Hz when the device keeps up. These filters reject simple test false positives; real throw-count accuracy has not been validated on a labeled dataset.
+
+Flip camera requests the intended facing mode and reports a fallback if unavailable. Flipping during a Practice set saves the segment as a trial and starts a fresh set; flipping during ordinary recording saves the clip and opens the other camera’s preview. Camera zoom reads hardware limits, clamps requests, coalesces rapid input, and reads back the applied setting. It is available in recording and Practice when the browser exposes adjustable camera zoom; unsupported cameras cannot zoom out beyond their physical view.
