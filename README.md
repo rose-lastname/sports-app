@@ -16,6 +16,9 @@ The MediaPipe Pose Landmarker runtime, WASM, and lite model are bundled under `v
 4. Mark SFC, MER, ball release, and deceleration in the event bar. The timeline markers jump back to those moments. The app does not detect ball release automatically.
 5. Open **Session inspector** for the trial selector, camera angle, reference ghost, frame rate for stepping, and CSV/JSON/snapshot export.
 6. Select **New video** in the top right to record another throw. Previous trials remain in the selector and are saved in this browser with IndexedDB. **Delete video** removes the active trial from the app's browser storage, without deleting the original device file. Browser storage can be cleared by the browser or private mode; export important results.
+7. Open **Cue Lab** to test one coaching cue. Name the cue, assign up to three saved throws to **Baseline** and three to **After cue**, and enter target hit/miss and optional radar speed for each trial. Scan and mark Ball Release on each clip to compare the median elbow path aligned to release. Cue Lab flags mismatched camera views, throwing hands, athlete names, missing scans, and low pose coverage. It pauses the joint comparison when camera setup or tracking quality is too different. **Export summary** downloads a Markdown evidence sheet with trial and quality notes. A single before/after pair is exploratory; three per group are more useful.
+
+On a phone, open the HTTPS GitHub Pages site to use camera capture; browsers generally require a secure origin for camera access. The layout switches to touch-sized transport controls and stacked Cue Lab trial rows. Keep the same phone position for each baseline and after clip. The optional FencingAI backend still requires a computer running `server.js`.
 
 Keyboard shortcuts: Space play/pause; Left/Right ±1 frame; Shift+Left/Right ±5; 1–4 mark or jump to events; J/K/L back/pause/play. Tab switching uses Left/Right, Home, and End while a tab is focused.
 

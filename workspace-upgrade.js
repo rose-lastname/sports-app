@@ -50,6 +50,7 @@ async function restoreSavedTrials() {
     }
     trials.sort((a, b) => a.number - b.number);
     renderTrialSelect();
+    document.dispatchEvent(new Event('throwlab:trials-changed'));
   };
 }
 
@@ -74,6 +75,7 @@ function snapshotActiveTrial() {
   trial.ratings = { ...state.ratings };
   trial.notes = $('notes').value;
   persistTrial(trial);
+  document.dispatchEvent(new Event('throwlab:trials-changed'));
 }
 
 function forgetActiveTrial() {
@@ -82,6 +84,7 @@ function forgetActiveTrial() {
   if (activeTrialId) removeSavedTrial(activeTrialId);
   activeTrialId = null;
   switchingTrialId = null;
+  document.dispatchEvent(new Event('throwlab:trials-changed'));
 }
 
 function renderTrialSelect() {
@@ -103,7 +106,7 @@ function renderTrialSelect() {
 document.addEventListener('throwlab:video-loaded', ({ detail }) => {
   let trial = trials.find(item => item.id === switchingTrialId);
   if (!trial) {
-    trial = { id: `trial-${++trialCounter}`, number: trialCounter, file: detail.file, source: detail.source };
+    trial = { id: `trial-${Date.now()}-${++trialCounter}`, number: trialCounter, file: detail.file, source: detail.source };
     trials.push(trial);
   }
   activeTrialId = trial.id;
@@ -132,6 +135,7 @@ document.addEventListener('throwlab:video-loaded', ({ detail }) => {
   telemetryCache = null;
   persistTrial(trial);
   renderTrialSelect(); renderEvents(); updateReferenceToggle();
+  document.dispatchEvent(new Event('throwlab:trials-changed'));
 });
 document.addEventListener('throwlab:video-removed', () => {
   telemetryCache = null;
@@ -270,7 +274,7 @@ function drawWristTrail(context, w, h) {
   if (selected.length < 2) return;
   context.save(); context.beginPath();
   for (let i = selected.length - 1; i >= 0; i--) i === selected.length - 1 ? context.moveTo(selected[i].x, selected[i].y) : context.lineTo(selected[i].x, selected[i].y);
-  context.strokeStyle = '#e06b66'; context.lineWidth = 3; context.lineCap = 'round'; context.shadowColor = '#d95352'; context.shadowBlur = 7; context.stroke(); context.restore();
+  context.strokeStyle = '#e06b66'; context.lineWidth = 2; context.lineCap = 'round'; context.stroke(); context.restore();
 }
 function drawReferenceGhost(context, w, h) {
   if (!$('reference-overlay-toggle').checked || !state.reference?.landmarks || !video.videoWidth) return;

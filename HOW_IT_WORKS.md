@@ -29,6 +29,14 @@ Stride Foot Contact (SFC), Max External Rotation (MER), Ball Release, and Decele
 
 The coaching cues are simple review prompts. The prototype checks visible elbow opening, a rise in wrist speed, torso tilt range, and pose coverage. Its thresholds are not learned from professional throws or clinically validated. A favorable cue count is not a form grade.
 
+## Cue Lab: test one coaching change
+
+Cue Lab uses the **saved trial records** from the local reviewer. The coach names one cue, assigns up to three throws before it and up to three after it, then records a target hit or miss and optionally a radar-measured ball speed for each throw. Those outcomes are entered by the coach; neither comes from pose estimation. Cue assignments and outcomes are stored in this browser's local storage. The video and pose frames stay in IndexedDB as described above.
+
+For each assigned trial, Cue Lab reads local 2D pose frames and the manually marked Ball Release time. It samples the elbow angle around release and takes the median across throws in each group at each relative time. It also compares group medians for elbow angle and wrist speed at release, Stride Foot Contact to release time (when both events are marked), and optional radar speed. The chart aligns release to zero seconds, so different clip start times do not shift the comparison. The median reduces the effect of one outlying rep; it does not make a small sample statistically conclusive.
+
+The quality panel checks for matching camera-angle labels, throwing hand, athlete names, a local scan, a marked release, and pose coverage. If the selected trials have different angle/hand/athlete labels or any scanned clip has under 70% pose coverage, Cue Lab pauses joint comparison. It still shows coach-entered target and radar outcomes. Matching labels are a **recorded setup check**, not an automatic proof that the camera and throw task truly matched. The coach should also keep distance, lens orientation, target, and effort consistent. Example clips are explicitly flagged as test footage rather than a real before/after experiment. One session can suggest a useful cue for this athlete, but cannot prove causality or technique quality.
+
 ## What FencingAI adds
 
 FencingAI is an **optional, separate 3D analysis source**. It is not used by the local 2D scan or live camera preview. The flow is:
@@ -45,10 +53,11 @@ FencingAI 3D can reduce some camera projection ambiguity, but its accuracy still
 
 | File | Role |
 | --- | --- |
-| `index.html`, `styles.css` | Workspace layout and dark bluish green / cream / red visual system |
+| `index.html`, `styles.css`, `polish.css` | Workspace layout and dark bluish green / cream / red visual system |
 | `app.js` | Video, recording, single-frame 2D pose, manual review, JSON export |
 | `motion-analysis.js` | Full-video 2D scan, measurements, frame summaries, primary chart |
 | `live-analysis.js` | Live camera pose overlay and elbow preview |
 | `fencingai.js` | Optional FencingAI API flow, 3D measurements, 2D projected overlay |
 | `workspace-upgrade.js` | Examples, saved trials, events, transport shortcuts, telemetry, CSV and snapshot |
+| `cue-lab.js` | Before/after cue assignments, coach-entered outcomes, quality gates, release-aligned comparison |
 | `server.js` | Local static host and optional FencingAI key-holding proxy |

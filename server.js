@@ -10,11 +10,13 @@ const maxUploadBytes = 205 * 1024 * 1024;
 const mime = {
   'index.html': 'text/html; charset=utf-8',
   'styles.css': 'text/css; charset=utf-8',
+  'polish.css': 'text/css; charset=utf-8',
   'app.js': 'text/javascript; charset=utf-8',
   'motion-analysis.js': 'text/javascript; charset=utf-8',
   'fencingai.js': 'text/javascript; charset=utf-8',
   'live-analysis.js': 'text/javascript; charset=utf-8',
   'workspace-upgrade.js': 'text/javascript; charset=utf-8',
+  'cue-lab.js': 'text/javascript; charset=utf-8',
   'vision_bundle.mjs': 'text/javascript; charset=utf-8',
   'wasm/vision_wasm_internal.js': 'text/javascript; charset=utf-8',
   'wasm/vision_wasm_internal.wasm': 'application/wasm',

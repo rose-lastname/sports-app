@@ -37,7 +37,7 @@ const ctx = canvas.getContext('2d');
 const poseCanvas = $('pose-canvas');
 const poseCtx = poseCanvas.getContext('2d');
 const state = { file: null, objectUrl: null, phases: {}, phaseResults: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
-const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', fencing: 'fencing-panel', videos: 'source-panel', examples: 'examples-panel', notes: 'notes-panel' };
+const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', cue: 'cue-panel', fencing: 'fencing-panel', videos: 'source-panel', examples: 'examples-panel', notes: 'notes-panel' };
 let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
@@ -71,6 +71,7 @@ function activateWorkspaceTab(name, focusTab = false) {
     link.classList.toggle('active', belongs);
   }
   if (focusTab) $(`tab-${name}`).focus();
+  document.dispatchEvent(new CustomEvent('throwlab:tab-changed', { detail: { name } }));
 }
 
 function timecode(seconds) {
