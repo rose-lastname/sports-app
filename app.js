@@ -143,7 +143,7 @@ function loadVideo(file) {
   $('angle-btn').setAttribute('aria-pressed', 'false');
   $('video-status').textContent = file.name.length > 27 ? `${file.name.slice(0, 24)}…` : file.name;
   $('tool-hint').textContent = 'Use the timeline to find each phase';
-  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn']) $(id).disabled = false;
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn']) $(id).disabled = false;
   renderPhases();
   renderThrowAnalysis();
   $('throw-analysis-status').textContent = 'Mark at least one moment, then analyze it.';
@@ -152,6 +152,44 @@ function loadVideo(file) {
   $('metrics-content').innerHTML = '<p>Pause on a frame and select <strong>Analyze frame</strong>.</p>';
   saveReview();
   notify('Video loaded. Scrub to your first checkpoint.');
+}
+
+function removeVideo() {
+  if (!state.file) return;
+  analysisRun++;
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
+  state.file = null;
+  state.objectUrl = null;
+  state.source = null;
+  state.phases = {};
+  state.phaseResults = {};
+  state.points = [];
+  state.pose = null;
+  state.measuring = false;
+  state.grid = false;
+  pendingSource = null;
+  $('file-input').value = '';
+  stage.classList.remove('loaded', 'measuring', 'dragging');
+  $('grid-overlay').classList.remove('visible');
+  $('grid-btn').setAttribute('aria-pressed', 'false');
+  $('angle-btn').setAttribute('aria-pressed', 'false');
+  $('video-status').textContent = 'NO VIDEO LOADED';
+  $('tool-hint').textContent = 'Upload a clip to begin';
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn', 'save-reference-btn']) $(id).disabled = true;
+  $('current-time').textContent = '00:00.00';
+  $('duration').textContent = '00:00.00';
+  $('timeline').value = 0;
+  $('metrics-content').innerHTML = '<p>Pause on a loaded clip and select <strong>Analyze frame</strong> to detect body landmarks and measure the throwing elbow.</p>';
+  $('throw-analysis-status').textContent = 'Load or record a throw, mark at least one moment, then analyze it.';
+  renderPhases();
+  renderThrowAnalysis();
+  drawAngle();
+  drawPose();
+  saveReview();
+  notify('Video removed from the app. Your original file is untouched.');
 }
 
 function syncPlayer() {
@@ -257,9 +295,10 @@ async function analyzeFrame() {
     drawPose();
     showPoseMetrics(landmarks, video.currentTime);
   } catch (_) {
+    if (run !== analysisRun) return;
     $('metrics-content').innerHTML = '<p>Pose model could not load. Check your connection and try again. Manual review still works.</p>';
     notify('Pose analysis unavailable right now.');
-  } finally { button.disabled = false; button.innerHTML = '✦ <span>Analyze frame</span>'; }
+  } finally { button.disabled = !state.file; button.innerHTML = '✦ <span>Analyze frame</span>'; }
 }
 
 function frameThumbnail(landmarks) {
@@ -336,6 +375,7 @@ async function analyzeThrow() {
     $('throw-analysis-status').textContent = `Analyzed ${marked.length} marked moment${marked.length === 1 ? '' : 's'}. Tap a result to inspect its pose overlay.`;
     await inspectPhase(state.phaseResults.release ? 'release' : marked[0].id);
   } catch (_) {
+    if (run !== analysisRun) return;
     $('throw-analysis-status').textContent = 'Analysis stopped. Check the video and connection, then try again.';
     notify('Could not analyze the marked moments.');
   } finally {
@@ -398,6 +438,7 @@ $('grid-btn').addEventListener('click', () => { state.grid = !state.grid; $('gri
 $('angle-btn').addEventListener('click', () => { state.measuring = !state.measuring; if (state.measuring) video.pause(); stage.classList.toggle('measuring', state.measuring); $('angle-btn').setAttribute('aria-pressed', String(state.measuring)); $('tool-hint').textContent = state.measuring ? 'Click three points: start, joint, end' : 'Use the timeline to find each phase'; });
 $('clear-angle-btn').addEventListener('click', () => { state.points = []; drawAngle(); $('tool-hint').textContent = state.measuring ? 'Click three points: start, joint, end' : 'Use the timeline to find each phase'; });
 $('analyze-btn').addEventListener('click', analyzeFrame);
+$('remove-video-btn').addEventListener('click', removeVideo);
 $('analyze-throw-btn').addEventListener('click', analyzeThrow);
 $('throw-analysis-results').addEventListener('click', event => { const result = event.target.closest('[data-inspect]'); if (result) inspectPhase(result.dataset.inspect); });
 $('save-reference-btn').addEventListener('click', () => {
