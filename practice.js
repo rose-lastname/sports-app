@@ -52,12 +52,19 @@ function practiceDrawMannequin(world) {
   };
   const segments=practiceBones.map(([a,b])=>({a:project(a),b:project(b),depth:(project(a)?.z+project(b)?.z)/2,arm:[13,14,15,16].includes(a)||[13,14,15,16].includes(b)})).filter(segment=>segment.a&&segment.b).sort((a,b)=>b.depth-a.depth);
   for (const item of segments) {
-    ctx.lineCap='round'; ctx.lineWidth=item.arm?18:24; ctx.strokeStyle=practiceColor('--deep');
+    ctx.lineCap='round'; ctx.lineWidth=item.arm?29:39; ctx.strokeStyle=practiceColor('--deep');
     ctx.beginPath();ctx.moveTo(item.a.x,item.a.y);ctx.lineTo(item.b.x,item.b.y);ctx.stroke();
-    ctx.lineWidth=item.arm?12:16;ctx.strokeStyle=item.arm?practiceColor('--red'):practiceColor('--cream');
+    ctx.lineWidth=item.arm?23:33;ctx.strokeStyle=item.arm?practiceColor('--red'):practiceColor('--cream');
     ctx.beginPath();ctx.moveTo(item.a.x,item.a.y);ctx.lineTo(item.b.x,item.b.y);ctx.stroke();
   }
-  const joints=[0,11,12,13,14,15,16,19,20,23,24,25,26,27,28,31,32].map(index=>({index,p:project(index)})).filter(item=>item.p).sort((a,b)=>b.p.z-a.p.z);
+  // Filled body shell follows the shoulder and hip planes.
+  const torso=[11,12,24,23].map(project);
+  ctx.fillStyle=practiceColor('--cream');ctx.strokeStyle=practiceColor('--line');ctx.lineWidth=3;
+  ctx.beginPath();torso.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();
+  const neck={x:(torso[0].x+torso[1].x)/2,y:(torso[0].y+torso[1].y)/2},head=project(0);
+  ctx.strokeStyle=practiceColor('--cream');ctx.lineWidth=18;ctx.beginPath();ctx.moveTo(neck.x,neck.y);ctx.lineTo(head.x,head.y);ctx.stroke();
+  ctx.beginPath();ctx.ellipse(head.x,head.y,20,27,0,0,Math.PI*2);ctx.fill();
+  const joints=[11,12,13,14,15,16,19,20,23,24,25,26,27,28,31,32].map(index=>({index,p:project(index)})).filter(item=>item.p).sort((a,b)=>b.p.z-a.p.z);
   for (const {index,p} of joints) {
     const radius=index===0?16:[23,24,11,12].includes(index)?10:7;
     ctx.fillStyle=practiceColor('--deep');ctx.beginPath();ctx.arc(p.x,p.y,radius+2,0,Math.PI*2);ctx.fill();
@@ -90,6 +97,7 @@ function practiceReplayUpdate() {
   if (!practiceBlob || !practiceVideo.videoWidth) return;
   const seconds=practiceVideo.currentTime||0, closest=practiceSamples.reduce((best,item)=>!best||Math.abs(item.time-seconds)<Math.abs(best.time-seconds)?item:best,null);
   practicePose=closest?.world||null;
+  practiceShowAngles(practicePose,closest?.image);
   practiceDrawMannequin(practicePose);
   const w=replayCanvas.width,h=replayCanvas.height;
   replayCtx.clearRect(0,0,w,h);
@@ -114,8 +122,9 @@ function practiceReplayUpdate() {
 }
 function practiceHandleFrame(result, now) {
   const image=result.landmarks?.[0],world=result.worldLandmarks?.[0],seconds=(now-practiceStartTime)/1000;
-  if (!image || !world) { practicePose=null; practiceDrawMannequin(null); $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
+  if (!image || !world) { practiceShowAngles(null,null);practicePose=null; practiceDrawMannequin(null); $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
   practicePose=world;
+  practiceShowAngles(world,image);
   if (practiceSamples.length<2400) practiceSamples.push({time:seconds,image:image.map(p=>p?{x:p.x,y:p.y,visibility:p.visibility}:null),world:world.map(p=>p?{x:p.x,y:p.y,z:p.z}:null)});
   practiceDrawMannequin(world);
   const m=practiceMetrics(world,image,seconds);
@@ -219,7 +228,7 @@ async function practiceStart() {
     if (!navigator.mediaDevices?.getUserMedia || !practiceVideo.requestVideoFrameCallback) throw new Error('This browser needs camera access and video frame callbacks.');
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:$('practice-facing').value},width:{ideal:960},height:{ideal:720}},audio:false});
     if (generation!==practiceGeneration) {stream.getTracks().forEach(track=>track.stop());return;}
-    practiceStream=stream;practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
+    practiceStream=stream;configureCameraZoom(stream,"practice");practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
     const model=await setPoseMode('VIDEO');
     if (generation!==practiceGeneration) return;
     if (window.MediaRecorder) {
@@ -282,3 +291,13 @@ function practiceReplayTick() {
 practiceVideo.addEventListener('play',()=>{if(practiceReplayAnimation===null)practiceReplayTick();});
 for(const event of ['pause','ended'])practiceVideo.addEventListener(event,()=>{if(practiceReplayAnimation!==null)cancelAnimationFrame(practiceReplayAnimation);practiceReplayAnimation=null;practiceReplayUpdate();});
 $('practice-next-moment').addEventListener('click',()=>{const next=practiceCritiques.find(item=>item.time>practiceVideo.currentTime+.05);practiceSeek(next?.time ?? practiceReplayDuration());});
+
+function practiceShowAngles(world,image) {
+  const right=$('hand-select').value==='right';
+  const joints=right?[[12,14,16],[24,12,14],[24,26,28]]:[[11,13,15],[23,11,13],[23,25,27]];
+  ['elbow','shoulder','knee'].forEach((name,i)=>{
+    const visible=world&&joints[i].every(index=>(image?.[index]?.visibility??0)>.55);
+    const value=visible?practiceAngle(...joints[i].map(index=>world[index])):null;
+    $('practice-'+name+'-angle').textContent=Number.isFinite(value)?value.toFixed(1)+'°':'—';
+  });
+}

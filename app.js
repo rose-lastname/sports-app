@@ -541,6 +541,7 @@ async function openRecorder() {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: cameraFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     if (openId !== cameraOpenId) { stream.getTracks().forEach(track => track.stop()); return; }
     cameraStream = stream;
+    configureCameraZoom(stream, "record");
     $('camera-preview').srcObject = cameraStream;
     await $('camera-preview').play();
     $('record-status').textContent = 'Place your full body in frame. Side view works best for elbow measurements.';
@@ -682,3 +683,15 @@ $('flip-record-camera').addEventListener('click',async()=>{
  await openRecorder();
  $('flip-record-camera').disabled=false;
 });
+
+function configureCameraZoom(stream, prefix) {
+  const track=stream.getVideoTracks()[0], slider=$(prefix+'-zoom'), output=$(prefix+'-zoom-value'), note=$(prefix+'-zoom-note');
+  const range=track.getCapabilities?.().zoom;
+  slider.disabled=!range;
+  if(!range){output.textContent='1×';note.textContent='This camera does not expose zoom. Move the phone back for a wider view.';slider.oninput=null;return;}
+  slider.min=range.min;slider.max=range.max;slider.step=range.step||.1;
+  slider.value=track.getSettings().zoom??range.min;
+  output.textContent=Number(slider.value).toFixed(1)+'×';
+  note.textContent='Slide left for the widest supported view.';
+  slider.oninput=async()=>{const zoom=Number(slider.value);try{await track.applyConstraints({advanced:[{zoom}]});output.textContent=zoom.toFixed(1)+'×';}catch(_){note.textContent='The camera could not apply that zoom level.';}};
+}

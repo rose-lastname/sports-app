@@ -339,3 +339,5 @@ button:disabled { opacity: .45; }
 .practice-stage { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .practice-camera { position: relative; width: auto; height: auto; opacity: 1; overflow: hidden; pointer-events: auto; }
 @media(max-width:760px){.practice-stage{grid-template-columns:minmax(0,1fr)}.practice-mannequin{grid-row:1}.practice-camera{grid-row:2}}
+
+.camera-zoom{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;color:var(--muted);font-size:12px}.camera-zoom label{color:var(--cream)}.camera-zoom output{font-variant-numeric:tabular-nums;margin-left:7px}.camera-zoom input{flex:1;min-width:100px;accent-color:var(--red)}.camera-zoom small{flex-basis:100%;font-size:11px}.practice-angle-strip{display:flex;gap:20px;align-items:center;flex-wrap:wrap;padding:14px 0;border-block:1px solid var(--line);margin-bottom:14px;font-variant-numeric:tabular-nums}.practice-angle-strip span{font-size:10px;color:var(--muted)}.practice-angle-strip b{display:block;font:500 24px 'Space Grotesk',sans-serif;color:var(--cream);margin-top:4px}.practice-angle-strip small{font-size:10px;color:var(--muted)}
