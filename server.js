@@ -13,8 +13,20 @@ const mime = {
   'app.js': 'text/javascript; charset=utf-8',
   'motion-analysis.js': 'text/javascript; charset=utf-8',
   'fencingai.js': 'text/javascript; charset=utf-8',
-  'live-analysis.js': 'text/javascript; charset=utf-8'
+  'live-analysis.js': 'text/javascript; charset=utf-8',
+  'workspace-upgrade.js': 'text/javascript; charset=utf-8',
+  'vision_bundle.mjs': 'text/javascript; charset=utf-8',
+  'wasm/vision_wasm_internal.js': 'text/javascript; charset=utf-8',
+  'wasm/vision_wasm_internal.wasm': 'application/wasm',
+  'wasm/vision_wasm_nosimd_internal.js': 'text/javascript; charset=utf-8',
+  'wasm/vision_wasm_nosimd_internal.wasm': 'application/wasm',
+  'models/pose_landmarker_lite.task': 'application/octet-stream'
 };
+const exampleFiles = new Set([
+  'examples/quarterback-practice-wide.mp4',
+  'examples/quarterback-practice-low-angle.mp4',
+  'examples/quarterback-quick-pass.mp4'
+]);
 
 function keyFromFile(filename) {
   try {
@@ -78,6 +90,19 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/api/fencing/')) return proxy(req, res, new URL(url.pathname.slice('/api/fencing'.length) + url.search, 'https://api.fencingai.org'));
 
   const filename = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  if (exampleFiles.has(filename) && ['GET', 'HEAD'].includes(req.method)) {
+    const filepath = path.join(__dirname, filename);
+    const size = fs.statSync(filepath).size;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+    const start = range ? Number(range[1]) : 0;
+    const end = range && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+    const headers = { 'Content-Type': 'video/mp4', 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff' };
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    res.writeHead(range ? 206 : 200, headers);
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(filepath, { start, end }).pipe(res);
+  }
   if (req.method !== 'GET' || !Object.hasOwn(mime, filename)) return json(res, 404, { detail: 'Not found.' });
   res.writeHead(200, { 'Content-Type': mime[filename], 'X-Content-Type-Options': 'nosniff' });
   fs.createReadStream(path.join(__dirname, filename)).on('error', () => res.destroy()).pipe(res);

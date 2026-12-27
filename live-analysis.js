@@ -28,7 +28,7 @@ function drawLivePose() {
     const joint = liveLandmarks[index];
     return joint && (joint.visibility ?? 1) > 0.4 ? { x: left + joint.x * imageW, y: top + joint.y * imageH } : null;
   };
-  liveCtx.strokeStyle = '#c8ee79'; liveCtx.lineWidth = 3; liveCtx.lineCap = 'round';
+  liveCtx.strokeStyle = '#f4e8bb'; liveCtx.lineWidth = 3; liveCtx.lineCap = 'round';
   for (const [a, b] of liveBones) {
     const p = point(a), q = point(b);
     if (!p || !q) continue;
@@ -38,7 +38,7 @@ function drawLivePose() {
     const p = point(index);
     if (!p) continue;
     liveCtx.beginPath(); liveCtx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-    liveCtx.fillStyle = '#e8ffa9'; liveCtx.fill();
+    liveCtx.fillStyle = '#e06b66'; liveCtx.fill();
   }
 }
 

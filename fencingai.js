@@ -96,14 +96,20 @@ function fencingMetrics(frame, previous, names) {
   const shoulder = frame.joints?.[shoulderIndex], elbow = frame.joints?.[elbowIndex], wrist = frame.joints?.[wristIndex], hip = frame.joints?.[hipIndex];
   const elbowAngle = joint3dAngle(shoulder, elbow, wrist);
   const shoulderAngle = joint3dAngle(hip, shoulder, elbow);
-  let torso = null, speed = null;
+  let torso = null, speed = null, separation = null;
+  const ls = frame.joints?.[jointIndex(names, 'left_shoulder')], rs = frame.joints?.[jointIndex(names, 'right_shoulder')];
+  const lh = frame.joints?.[jointIndex(names, 'left_hip')], rh = frame.joints?.[jointIndex(names, 'right_hip')];
+  if ([ls, rs, lh, rh].every(point => Array.isArray(point) && point.length >= 3 && point.slice(0, 3).every(Number.isFinite))) {
+    const a = [rs[0] - ls[0], rs[2] - ls[2]], b = [rh[0] - lh[0], rh[2] - lh[2]];
+    separation = Math.round(Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])) * 180 / Math.PI);
+  }
   if (Array.isArray(shoulder) && Array.isArray(hip)) {
     const dx = shoulder[0] - hip[0], dy = shoulder[1] - hip[1], dz = shoulder[2] - hip[2];
     torso = Math.round(Math.atan2(Math.hypot(dx, dz), Math.abs(dy)) * 180 / Math.PI);
   }
   const oldWrist = previous?.joints?.[wristIndex], dt = frame.time - (previous?.time ?? frame.time);
   if (!frame.interpolated && !previous?.interpolated && [wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.round(Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt * 10) / 10;
-  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed };
+  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed, separation };
 }
 
 function importFencingResult(payload, requestedStart = Number($('fencing-start').value) || 0) {
@@ -123,6 +129,7 @@ function importFencingResult(payload, requestedStart = Number($('fencing-start')
   lastRenderedFrameKey = '';
   renderMotionSummary();
   renderMotionAt(video.currentTime || 0);
+  if (typeof snapshotActiveTrial === 'function') snapshotActiveTrial();
   fencingStatus(`Loaded ${frames.length} FencingAI 3D frames. Play or scrub the video to see the overlay and measurements.`);
   activateWorkspaceTab('motion');
   $('workspace-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -170,11 +177,11 @@ function drawFencingOverlay(frame) {
   const left = (w - video.videoWidth * scale) / 2, top = (h - video.videoHeight * scale) / 2;
   const normalized = frame.points.some(raw => { const x = Array.isArray(raw) ? raw[0] : raw?.u, y = Array.isArray(raw) ? raw[1] : raw?.v; return Number.isFinite(x) && Number.isFinite(y) && (x > 2 || y > 2); }) === false;
   const point = index => { const raw = frame.points[index]; const x = Array.isArray(raw) ? raw[0] : raw?.u, y = Array.isArray(raw) ? raw[1] : raw?.v; return Number.isFinite(x) && Number.isFinite(y) ? { x: left + x * (normalized ? video.videoWidth * scale : scale), y: top + y * (normalized ? video.videoHeight * scale : scale) } : null; };
-  fencingCtx.strokeStyle = '#83d7ff'; fencingCtx.lineWidth = 2.5; fencingCtx.lineCap = 'round';
-  for (const edge of state.motionFencing.skeleton) { if (!Array.isArray(edge) || edge.length < 2) continue; const [a, b] = edge; const p = point(a), q = point(b); if (!p || !q) continue; fencingCtx.beginPath(); fencingCtx.moveTo(p.x, p.y); fencingCtx.lineTo(q.x, q.y); fencingCtx.stroke(); }
-  for (let i = 0; i < frame.points.length; i++) { const p = point(i); if (!p) continue; fencingCtx.beginPath(); fencingCtx.arc(p.x, p.y, 3, 0, Math.PI * 2); fencingCtx.fillStyle = '#c5efff'; fencingCtx.fill(); }
+  fencingCtx.strokeStyle = '#f3e4aa'; fencingCtx.lineWidth = 2.5; fencingCtx.lineCap = 'round';
+  if ($('overlay-bones').checked) for (const edge of state.motionFencing.skeleton) { if (!Array.isArray(edge) || edge.length < 2) continue; const [a, b] = edge; const p = point(a), q = point(b); if (!p || !q) continue; fencingCtx.beginPath(); fencingCtx.moveTo(p.x, p.y); fencingCtx.lineTo(q.x, q.y); fencingCtx.stroke(); }
+  if ($('overlay-joints').checked) for (let i = 0; i < frame.points.length; i++) { const p = point(i); if (!p) continue; fencingCtx.beginPath(); fencingCtx.arc(p.x, p.y, 3, 0, Math.PI * 2); fencingCtx.fillStyle = '#fff2c7'; fencingCtx.fill(); }
   const elbow = point(jointIndex(state.motionFencing.names, `${$('hand-select').value}_elbow`));
-  if (elbow && frame.elbow != null) {
+  if (elbow && frame.elbow != null && ($('overlay-bones').checked || $('overlay-joints').checked)) {
     const label = `${frame.elbow}° elbow · 3D`;
     fencingCtx.font = '700 12px Arial'; const width = fencingCtx.measureText(label).width + 14;
     const x = Math.min(Math.max(elbow.x + 10, 5), Math.max(5, w - width - 5)), y = Math.min(Math.max(elbow.y - 30, 5), Math.max(5, h - 25));

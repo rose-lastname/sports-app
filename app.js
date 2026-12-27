@@ -37,7 +37,7 @@ const ctx = canvas.getContext('2d');
 const poseCanvas = $('pose-canvas');
 const poseCtx = poseCanvas.getContext('2d');
 const state = { file: null, objectUrl: null, phases: {}, phaseResults: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
-const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', fencing: 'fencing-panel', videos: 'source-panel', notes: 'notes-panel' };
+const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', fencing: 'fencing-panel', videos: 'source-panel', examples: 'examples-panel', notes: 'notes-panel' };
 let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
@@ -87,6 +87,7 @@ function saveReview() {
       throwingHand: $('hand-select').value,
       thrower: $('thrower-name').value,
       phases: state.phases,
+      events: state.events || {},
       ratings: state.ratings,
       reference: state.reference,
       notes: $('notes').value
@@ -102,6 +103,7 @@ function restoreReview() {
     $('thrower-name').value = saved.thrower || '';
     $('notes').value = saved.notes || '';
     state.phases = saved.phases || {};
+    state.events = saved.events || {};
     state.ratings = saved.ratings || {};
     state.reference = saved.reference || null;
   } catch (_) { /* Ignore invalid saved data. */ }
@@ -145,6 +147,7 @@ function loadVideo(file) {
     notify('Choose an MP4, MOV, or WebM video.');
     return;
   }
+  if (typeof snapshotActiveTrial === 'function') snapshotActiveTrial();
   resetMotionAnalysis();
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   state.file = file;
@@ -153,6 +156,7 @@ function loadVideo(file) {
   pendingSource = null;
   state.objectUrl = URL.createObjectURL(file);
   state.phases = {};
+  state.events = {};
   state.phaseResults = {};
   analysisRun++;
   state.points = [];
@@ -168,7 +172,7 @@ function loadVideo(file) {
   $('angle-btn').setAttribute('aria-pressed', 'false');
   $('video-status').textContent = file.name.length > 27 ? `${file.name.slice(0, 24)}…` : file.name;
   $('tool-hint').textContent = 'Use the timeline to find each phase';
-  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn']) $(id).disabled = false;
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn']) $(id).disabled = false;
   $('scan-video-btn').disabled = false;
   $('playback-speed').disabled = false;
   renderPhases();
@@ -179,10 +183,12 @@ function loadVideo(file) {
   $('metrics-content').innerHTML = '<p>Pause on a frame and select <strong>Analyze frame</strong>.</p>';
   saveReview();
   notify('Video loaded. Scrub to your first checkpoint.');
+  document.dispatchEvent(new CustomEvent('throwlab:video-loaded', { detail: { file, source: state.source } }));
 }
 
 function removeVideo() {
   if (!state.file) return;
+  if (typeof forgetActiveTrial === 'function') forgetActiveTrial();
   resetMotionAnalysis();
   analysisRun++;
   video.pause();
@@ -193,6 +199,7 @@ function removeVideo() {
   state.objectUrl = null;
   state.source = null;
   state.phases = {};
+  state.events = {};
   state.phaseResults = {};
   state.points = [];
   state.pose = null;
@@ -206,7 +213,7 @@ function removeVideo() {
   $('angle-btn').setAttribute('aria-pressed', 'false');
   $('video-status').textContent = 'NO VIDEO LOADED';
   $('tool-hint').textContent = 'Upload a clip to begin';
-  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn', 'save-reference-btn']) $(id).disabled = true;
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn', 'save-reference-btn']) $(id).disabled = true;
   $('playback-speed').disabled = true;
   $('current-time').textContent = '00:00.00';
   $('duration').textContent = '00:00.00';
@@ -220,6 +227,7 @@ function removeVideo() {
   saveReview();
   updateFencingButtons();
   notify('Video removed from the app. Your original file is untouched.');
+  document.dispatchEvent(new Event('throwlab:video-removed'));
 }
 
 function syncPlayer() {
@@ -247,26 +255,30 @@ function resizeCanvas() {
 function drawPose() {
   const w = poseCanvas.clientWidth, h = poseCanvas.clientHeight;
   poseCtx.clearRect(0, 0, w, h);
+  if (typeof drawWristTrail === 'function') drawWristTrail(poseCtx, w, h);
+  if (typeof drawReferenceGhost === 'function') drawReferenceGhost(poseCtx, w, h);
   if (!state.pose || Math.abs(video.currentTime - state.pose.time) > 0.05 || !video.videoWidth) return;
   const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
   const imageW = video.videoWidth * scale, imageH = video.videoHeight * scale;
   const left = (w - imageW) / 2, top = (h - imageH) / 2;
-  const point = index => { const p = state.pose.landmarks[index]; return p && (p.visibility ?? 1) > 0.35 ? { x: left + p.x * imageW, y: top + p.y * imageH } : null; };
+  const dimConfidence = $('overlay-confidence').checked;
+  const point = index => { const p = state.pose.landmarks[index]; return p && (p.visibility ?? 1) > (dimConfidence ? 0.1 : 0.5) ? { x: left + p.x * imageW, y: top + p.y * imageH, confidence: p.visibility ?? 1 } : null; };
   const segments = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-  poseCtx.strokeStyle = '#c8ee79'; poseCtx.lineWidth = 3; poseCtx.lineCap = 'round';
-  for (const [a,b] of segments) { const p = point(a), q = point(b); if (!p || !q) continue; poseCtx.beginPath(); poseCtx.moveTo(p.x,p.y); poseCtx.lineTo(q.x,q.y); poseCtx.stroke(); }
-  for (const index of [11,12,13,14,15,16,23,24,25,26,27,28]) { const p = point(index); if (!p) continue; poseCtx.beginPath(); poseCtx.arc(p.x,p.y,4,0,Math.PI*2); poseCtx.fillStyle = '#ecffa9'; poseCtx.fill(); }
+  poseCtx.strokeStyle = '#f3e4aa'; poseCtx.lineWidth = 3; poseCtx.lineCap = 'round';
+  if ($('overlay-bones').checked) for (const [a,b] of segments) { const p = point(a), q = point(b); if (!p || !q) continue; poseCtx.globalAlpha = dimConfidence ? Math.max(0.2, Math.min(p.confidence, q.confidence)) : 1; poseCtx.beginPath(); poseCtx.moveTo(p.x,p.y); poseCtx.lineTo(q.x,q.y); poseCtx.stroke(); }
+  if ($('overlay-joints').checked) for (const index of [11,12,13,14,15,16,23,24,25,26,27,28]) { const p = point(index); if (!p) continue; poseCtx.globalAlpha = dimConfidence ? Math.max(0.2, p.confidence) : 1; poseCtx.beginPath(); poseCtx.arc(p.x,p.y,4,0,Math.PI*2); poseCtx.fillStyle = '#fff2c7'; poseCtx.fill(); }
+  poseCtx.globalAlpha = 1;
   const arm = $('hand-select').value === 'right' ? [12,14,16] : [11,13,15];
   const elbow = point(arm[1]);
   const angle = armMetrics(state.pose.landmarks).angle;
-  if (elbow && angle != null) {
+  if (elbow && angle != null && ($('overlay-bones').checked || $('overlay-joints').checked)) {
     const label = `${angle}° elbow`;
     poseCtx.font = '700 12px Arial, sans-serif';
     const labelWidth = poseCtx.measureText(label).width + 16;
     const x = Math.min(Math.max(elbow.x + 10, 5), Math.max(5, w - labelWidth - 5));
     const y = Math.min(Math.max(elbow.y - 30, 5), Math.max(5, h - 26));
     poseCtx.fillStyle = '#111b15e8'; poseCtx.fillRect(x, y, labelWidth, 23);
-    poseCtx.fillStyle = '#e8ffa9'; poseCtx.fillText(label, x + 8, y + 16);
+    poseCtx.fillStyle = '#fff0b7'; poseCtx.fillText(label, x + 8, y + 16);
   }
 }
 
@@ -281,9 +293,9 @@ async function getPoseLandmarker() {
   if (poseLandmarker) return poseLandmarker;
   if (!poseLandmarkerPromise) {
     poseLandmarkerPromise = (async () => {
-      const { FilesetResolver, PoseLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/+esm');
-      const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm');
-      const options = { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
+      const { FilesetResolver, PoseLandmarker } = await import('./vision_bundle.mjs');
+      const vision = await FilesetResolver.forVisionTasks(new URL('./wasm', document.baseURI).href);
+      const options = { baseOptions: { modelAssetPath: new URL('./models/pose_landmarker_lite.task', document.baseURI).href, delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 1 };
       try { poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
       catch (_) { options.baseOptions.delegate = 'CPU'; poseLandmarker = await PoseLandmarker.createFromOptions(vision, options); }
       return poseLandmarker;
@@ -400,7 +412,7 @@ async function analyzeThrow() {
   video.pause();
   const button = $('analyze-throw-btn');
   button.disabled = true; button.textContent = '✦ Analyzing…';
-  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn']) $(id).disabled = true;
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'analyze-btn']) $(id).disabled = true;
   try {
     $('throw-analysis-status').textContent = 'Loading pose model…';
     const model = await setPoseMode('IMAGE');
@@ -426,7 +438,7 @@ async function analyzeThrow() {
     button.textContent = '✦ Analyze marked moments';
     if (run === analysisRun) {
       renderPhases();
-      for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn']) $(id).disabled = false;
+      for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'analyze-btn']) $(id).disabled = false;
     }
   }
 }
@@ -438,7 +450,7 @@ function drawAngle() {
   const p = state.points.map(point => ({ x: point.x * w, y: point.y * h }));
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#c8ee79';
+  ctx.strokeStyle = '#f4e8bb';
   ctx.shadowColor = '#101419';
   ctx.shadowBlur = 5;
   ctx.beginPath();
@@ -448,7 +460,7 @@ function drawAngle() {
   ctx.stroke();
   p.forEach(point => {
     ctx.beginPath(); ctx.arc(point.x, point.y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#c8ee79'; ctx.fill();
+    ctx.fillStyle = '#f4e8bb'; ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = '#101419'; ctx.stroke();
   });
   ctx.shadowBlur = 0;
@@ -473,8 +485,8 @@ for (const name of ['dragenter', 'dragover']) stage.addEventListener(name, event
 for (const name of ['dragleave', 'drop']) stage.addEventListener(name, event => { event.preventDefault(); stage.classList.remove('dragging'); });
 stage.addEventListener('drop', event => { pendingSource = null; loadVideo(event.dataTransfer.files[0]); });
 $('play-btn').addEventListener('click', () => video.paused ? video.play().catch(() => notify('This video could not be played.')) : video.pause());
-$('back-btn').addEventListener('click', () => { video.pause(); video.currentTime = Math.max(0, video.currentTime - 1 / 30); });
-$('forward-btn').addEventListener('click', () => { video.pause(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 1 / 30); });
+$('back-btn').addEventListener('click', () => stepVideoFrames(-1));
+$('forward-btn').addEventListener('click', () => stepVideoFrames(1));
 $('timeline').addEventListener('input', event => { video.currentTime = Number(event.target.value) / 1000 * (video.duration || 0); });
 for (const name of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'seeked']) video.addEventListener(name, syncPlayer);
 $('playback-speed').addEventListener('change', () => {
@@ -496,8 +508,9 @@ $('save-reference-btn').addEventListener('click', () => {
   const indices = $('hand-select').value === 'right' ? [12,14,16] : [11,13,15];
   const angle = jointAngle(...indices.map(index => state.pose.landmarks[index]));
   if (angle == null) return;
-  state.reference = { title: state.source?.title || $('thrower-name').value.trim() || state.file.name, angle, time: state.pose.time, cameraAngle: $('angle-select').value, throwingHand: $('hand-select').value };
+  state.reference = { title: state.source?.title || $('thrower-name').value.trim() || state.file.name, angle, time: state.pose.time, cameraAngle: $('angle-select').value, throwingHand: $('hand-select').value, landmarks: state.pose.landmarks.map(point => point && ({ x: point.x, y: point.y, visibility: point.visibility ?? 1 })) };
   renderReference(); saveReview(); notify('Reference frame saved.');
+  if (typeof updateReferenceToggle === 'function') updateReferenceToggle();
 });
 $('source-list').addEventListener('click', event => { const button = event.target.closest('[data-source]'); if (!button) return; pendingSource = SOURCES.find(source => source.id === button.dataset.source) || null; $('file-input').click(); });
 canvas.addEventListener('click', event => { if (!state.measuring) return; video.pause(); if (state.points.length === 3) state.points = []; const rect = canvas.getBoundingClientRect(); state.points.push({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height }); drawAngle(); });
@@ -599,6 +612,7 @@ $('export-btn').addEventListener('click', () => {
     cameraAngle: $('angle-select').value, throwingHand: $('hand-select').value, thrower: $('thrower-name').value.trim(),
     source: state.source ? { title: state.source.title, url: state.source.url } : null,
     reference: state.reference,
+    events: state.events || {},
     phases: PHASES.map(phase => ({ id: phase.id, label: phase.label, timeSeconds: state.phases[phase.id] ?? null, analysis: state.phaseResults[phase.id] ? { frameTimeSeconds: state.phaseResults[phase.id].time, poseFound: state.phaseResults[phase.id].found, throwingElbowDegrees: state.phaseResults[phase.id].angle, armLandmarksVisible: state.phaseResults[phase.id].visible } : null })),
     checkpoints: CHECKS.map(check => ({ id: check.id, phase: check.phase, title: check.title, rating: state.ratings[check.id] || 'unreviewed' })),
     notes: $('notes').value.trim(), measurement: state.points.length === 3 ? { degrees: Number.parseInt($('stage-angle').textContent, 10), videoTimeSeconds: video.currentTime, points: state.points } : null,
@@ -639,6 +653,9 @@ for (const link of document.querySelectorAll('.side-nav a')) link.addEventListen
 });
 
 restoreReview();
+// Phase and event times belong to a saved trial, not to an empty player.
+state.phases = {};
+state.events = {};
 const initialTab = Object.entries(WORKSPACE_TABS).find(([, panel]) => `#${panel}` === location.hash)?.[0] || 'review';
 activateWorkspaceTab(initialTab);
 renderPhases();

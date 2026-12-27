@@ -31,7 +31,15 @@ function localMetrics(pose, previous, time) {
   const shoulder = pose?.[shoulderIndex], elbow = pose?.[elbowIndex], wrist = pose?.[wristIndex], hip = pose?.[hipIndex];
   const elbowAngle = pose ? jointAngle(shoulder, elbow, wrist) : null;
   const shoulderAngle = pose ? jointAngle(hip, shoulder, elbow) : null;
-  let torso = null, speed = null;
+  let torso = null, speed = null, separation = null;
+  const leftShoulder = pose?.[11], rightShoulder = pose?.[12], leftHip = pose?.[23], rightHip = pose?.[24];
+  if ([leftShoulder, rightShoulder, leftHip, rightHip].every(visibleJoint)) {
+    const shoulderLine = [(rightShoulder.x - leftShoulder.x) * video.videoWidth, (rightShoulder.y - leftShoulder.y) * video.videoHeight];
+    const hipLine = [(rightHip.x - leftHip.x) * video.videoWidth, (rightHip.y - leftHip.y) * video.videoHeight];
+    const dot = shoulderLine[0] * hipLine[0] + shoulderLine[1] * hipLine[1];
+    const cross = shoulderLine[0] * hipLine[1] - shoulderLine[1] * hipLine[0];
+    separation = Math.round(Math.abs(Math.atan2(cross, dot)) * 180 / Math.PI);
+  }
   if (visibleJoint(shoulder) && visibleJoint(hip)) {
     const dx = (shoulder.x - hip.x) * video.videoWidth;
     const dy = (shoulder.y - hip.y) * video.videoHeight;
@@ -46,7 +54,7 @@ function localMetrics(pose, previous, time) {
       speed = Math.round(Math.hypot(x, y) / torsoLength / dt * 10) / 10;
     }
   }
-  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed };
+  return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed, separation };
 }
 
 function motionFrames() {
@@ -168,17 +176,17 @@ function drawMotionChart() {
   const frames = motionFrames(), metric = $('motion-metric').value;
   const w = motionChart.width, h = motionChart.height;
   motionCtx.clearRect(0, 0, w, h);
-  motionCtx.fillStyle = '#111719'; motionCtx.fillRect(0, 0, w, h);
+  motionCtx.fillStyle = '#0b2229'; motionCtx.fillRect(0, 0, w, h);
   const pad = { left: 48, right: 20, top: 20, bottom: 34 };
   const values = frames.map(frame => frame[metric]).filter(Number.isFinite);
-  if (!values.length) { motionCtx.fillStyle = '#819083'; motionCtx.font = '14px Arial'; motionCtx.fillText('No measurements yet', 34, h / 2); return; }
+  if (!values.length) { motionCtx.fillStyle = '#819083'; motionCtx.font = '14px Arial'; motionCtx.fillText('No measurements yet', 34, h / 2); if (typeof drawTelemetryCharts === 'function') drawTelemetryCharts(); return; }
   const min = metric === 'speed' ? 0 : Math.floor(values.reduce((lowest, value) => Math.min(lowest, value), Infinity) / 10) * 10;
   const max = Math.max(min + 1, Math.ceil(values.reduce((highest, value) => Math.max(highest, value), -Infinity) / 10) * 10);
   const start = frames[0].time, end = Math.max(start + 0.01, frames[frames.length - 1].time);
   const xOf = time => pad.left + (time - start) / (end - start) * (w - pad.left - pad.right);
   const yOf = value => h - pad.bottom - (value - min) / (max - min) * (h - pad.top - pad.bottom);
-  motionCtx.strokeStyle = '#2d3b33'; motionCtx.lineWidth = 1;
-  motionCtx.fillStyle = '#87998b'; motionCtx.font = '11px Arial';
+  motionCtx.strokeStyle = '#315258'; motionCtx.lineWidth = 1;
+  motionCtx.fillStyle = '#a6bdba'; motionCtx.font = '11px Arial';
   for (let i = 0; i <= 4; i++) {
     const value = min + (max - min) * i / 4, y = yOf(value);
     motionCtx.beginPath(); motionCtx.moveTo(pad.left, y); motionCtx.lineTo(w - pad.right, y); motionCtx.stroke();
@@ -186,7 +194,7 @@ function drawMotionChart() {
   }
   motionCtx.fillText(timecode(start), pad.left, h - 10);
   motionCtx.fillText(timecode(end), w - 92, h - 10);
-  motionCtx.strokeStyle = '#c8ee79'; motionCtx.lineWidth = 2; motionCtx.beginPath();
+  motionCtx.strokeStyle = '#f4e8bb'; motionCtx.lineWidth = 2; motionCtx.beginPath();
   let drawing = false;
   for (const frame of frames) {
     const value = frame[metric];
@@ -198,14 +206,15 @@ function drawMotionChart() {
   motionCtx.stroke();
   for (const moment of reviewMoments) {
     const x = xOf(moment.time);
-    motionCtx.strokeStyle = moment.kind === 'peak' ? '#83d7ff' : '#f3b98e';
+    motionCtx.strokeStyle = moment.kind === 'peak' ? '#f4e8bb' : '#e06b66';
     motionCtx.setLineDash([3, 4]); motionCtx.lineWidth = 1;
     motionCtx.beginPath(); motionCtx.moveTo(x, pad.top); motionCtx.lineTo(x, h - pad.bottom); motionCtx.stroke();
   }
   motionCtx.setLineDash([]);
   const cursor = xOf(Math.max(start, Math.min(end, video.currentTime || 0)));
-  motionCtx.strokeStyle = '#f3b98e'; motionCtx.lineWidth = 1;
+  motionCtx.strokeStyle = '#e06b66'; motionCtx.lineWidth = 1;
   motionCtx.beginPath(); motionCtx.moveTo(cursor, pad.top); motionCtx.lineTo(cursor, h - pad.bottom); motionCtx.stroke();
+  if (typeof drawTelemetryCharts === 'function') drawTelemetryCharts();
 }
 
 function renderMotionAt(time) {
@@ -261,6 +270,7 @@ function stopMotionScan(reason = 'stopped') {
   const frames = state.motionLocal.frames.length, skipped = state.motionLocal.skipped;
   $('scan-status').textContent = reason === 'complete' ? `Measured ${frames} presented frames across the clip. ${skipped} presented frames were missed during processing.` : reason === 'stopped' ? `Stopped after ${frames} measured frames. ${skipped} presented frames were missed.` : 'Full-video scan stopped because playback failed.';
   renderMotionSummary();
+  if (typeof snapshotActiveTrial === 'function') snapshotActiveTrial();
   session.resolve(reason);
 }
 
@@ -279,7 +289,7 @@ async function scanFullVideo() {
   $('scan-video-btn').disabled = true;
   $('play-analysis-btn').disabled = true;
   $('playback-speed').disabled = true;
-  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn', 'analyze-throw-btn', 'angle-btn', 'grid-btn']) $(id).disabled = true;
+  for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'analyze-btn', 'analyze-throw-btn', 'angle-btn', 'grid-btn']) $(id).disabled = true;
   renderPhases();
   $('scan-status').textContent = 'Loading pose model…';
   $('scan-progress-fill').style.width = '0%';
@@ -338,7 +348,7 @@ async function scanFullVideo() {
     try { await setPoseMode('IMAGE'); } catch (_) { /* The next analysis will retry. */ }
     analysisBusy = false;
     if (run === analysisRun && state.file) {
-      for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn', 'angle-btn', 'grid-btn']) $(id).disabled = false;
+      for (const id of ['play-btn', 'back-btn', 'forward-btn', 'back-five-btn', 'forward-five-btn', 'timeline', 'analyze-btn', 'angle-btn', 'grid-btn']) $(id).disabled = false;
       $('scan-video-btn').disabled = false;
       $('playback-speed').disabled = false;
       if (state.motionLocal.complete) { video.currentTime = 0; $('scan-progress-fill').style.width = '100%'; }
@@ -378,7 +388,7 @@ function refreshMotionMeasurements() {
 
 function exportMotionData() {
   const frames = motionFrames();
-  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, reviewMoments: reviewMoments.map(moment => ({ timeSeconds: moment.time, title: moment.title, detail: moment.detail, kind: moment.kind })), frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, interpolated: Boolean(frame.interpolated), elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, wristSpeed: frame.speed })) } : null;
+  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, reviewMoments: reviewMoments.map(moment => ({ timeSeconds: moment.time, title: moment.title, detail: moment.detail, kind: moment.kind })), frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, interpolated: Boolean(frame.interpolated), elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, shoulderHipSeparationDegrees: frame.separation, wristSpeed: frame.speed })) } : null;
 }
 
 $('scan-video-btn').addEventListener('click', scanFullVideo);
