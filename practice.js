@@ -5,7 +5,7 @@ const practiceCtx = practiceCanvas.getContext('2d');
 const replayCanvas = $('practice-replay-canvas');
 const replayCtx = replayCanvas.getContext('2d');
 const practiceBones = [[11,12],[11,13],[13,15],[15,19],[12,14],[14,16],[16,20],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
-let practiceGeneration = 0, practiceStream = null, practiceFrameId = null, practiceRecorder = null;
+let practiceGeneration = 0, practiceStream = null, practiceAnimationId = null, practiceRecorder = null;
 let practiceChunks = [], practiceBlob = null, practiceUrl = null, practiceStartTime = 0;
 let practiceSamples = [], practiceReps = [], practiceCritiques = [], practicePose = null;
 let practiceScore = null;
@@ -291,7 +291,7 @@ function practiceSummary() {
 async function practiceFinish(completed=false, failure='') {
   if (practiceFinishing) return;
   practiceFinishing=true;const generation=++practiceGeneration;
-  if (practiceFrameId!=null) { practiceVideo.cancelVideoFrameCallback?.(practiceFrameId);practiceFrameId=null; }
+  if (practiceAnimationId!=null) { cancelAnimationFrame(practiceAnimationId);practiceAnimationId=null; }
   const recording=practiceRecorder;
   $('practice-stop').disabled=true;
   $('practice-status').textContent=failure || (completed?'Set complete. Saving replay…':'Set stopped. Saving replay…');
@@ -336,7 +336,7 @@ async function practiceStart() {
   practiceDrawMannequin(null);
   analysisBusy=true;renderPhases();
   try {
-    if (!navigator.mediaDevices?.getUserMedia || !practiceVideo.requestVideoFrameCallback) throw new Error('This browser needs camera access and video frame callbacks.');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access is unavailable in this browser.');
     const stream=await requestFacingCamera($('practice-facing').value);
     if (generation!==practiceGeneration) {stream.getTracks().forEach(track=>track.stop());return;}
     practiceStream=stream;configureCameraZoom(stream,"practice");practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
@@ -349,22 +349,38 @@ async function practiceStart() {
     practiceStartTime=performance.now();
     $('practice-stop').disabled=false;
     $('practice-status').textContent=practiceRecorder?`0 / 5 reps · ${practiceExerciseInfo().hint}`:'0 / 5 reps · replay recording unavailable in this browser';
-    const onFrame=now=>{
-      practiceFrameId=null;
-      if(generation!==practiceGeneration||!practiceStream)return;
-      if(now-practiceLastAnalyzeAt>=(practiceExercise==='throw'?30:70)&&practiceVideo.readyState>=2){
-        practiceLastAnalyzeAt=now;
-        try {poseTimestampMs=Math.max(poseTimestampMs+1,Math.round(now));practiceHandleFrame(model.detectForVideo(practiceVideo,poseTimestampMs),now);}
-        catch (_){$('practice-status').textContent='Pose tracking paused. Stop the set and try again.';}
-      }
-      if(generation===practiceGeneration&&practiceStream)practiceFrameId=practiceVideo.requestVideoFrameCallback(onFrame);
-    };
-    practiceFrameId=practiceVideo.requestVideoFrameCallback(onFrame);
+    practiceBeginTracking(model,generation);
+
   } catch(error) {
     if(generation!==practiceGeneration)return;
     const message=error.name==='NotAllowedError'?'Camera permission was denied. Allow camera access and retry.':`${error.message} Use HTTPS or localhost for camera access.`;
     await practiceFinish(false,message);
   }
+}
+// Camera-video callbacks can stop when the preview scrolls offscreen on phones.
+// Drive inference from the visible page instead, processing each camera timestamp once.
+function practiceBeginTracking(model,generation){
+  let lastVideoTime=-1,failures=0;
+  const onFrame=now=>{
+    practiceAnimationId=null;
+    if(generation!==practiceGeneration||!practiceStream)return;
+    const ready=practiceVideo.readyState>=2&&practiceVideo.videoWidth>0;
+    if(ready&&practiceVideo.currentTime!==lastVideoTime&&now-practiceLastAnalyzeAt>=(practiceExercise==='throw'?30:70)){
+      lastVideoTime=practiceVideo.currentTime;practiceLastAnalyzeAt=now;
+      try{
+        poseTimestampMs=Math.max(poseTimestampMs+1,Math.round(now));
+        const result=model.detectForVideo(practiceVideo,poseTimestampMs);
+        practiceHandleFrame(result,now);failures=0;
+      }catch(error){
+        failures++;
+        $('practice-pose-label').textContent='TRACKING ERROR';
+        $('practice-status').textContent=`Tracking could not update: ${String(error.message||error).slice(0,140)}`;
+        if(failures>=3){practiceFinish(false,'Tracking failed repeatedly. Restart the set to reload the camera.');return;}
+      }
+    }
+    if(generation===practiceGeneration&&practiceStream)practiceAnimationId=requestAnimationFrame(onFrame);
+  };
+  practiceAnimationId=requestAnimationFrame(onFrame);
 }
 $('practice-start').addEventListener('click',practiceStart);
 $('practice-stop').addEventListener('click',()=>practiceFinish(false));
