@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#071b22" />
     <title>ThrowLab — Football form review</title>
     <link rel="stylesheet" href="./styles.css?v=20261227-workspace" />
-    <link rel="stylesheet" href="./polish.css?v=20261227-practice" />
+    <link rel="stylesheet" href="./polish.css?v=20261227-camera4" />
   </head>
   <body>
     <div class="app-shell">
@@ -37,7 +37,7 @@
         <div class="page-content">
           <div class="heading-row">
             <div><div class="eyebrow">FOOTBALL THROWING MECHANICS</div><h1>Review the throw</h1><p class="subtitle">Measure each phase. Keep the footage and coaching notes together.</p></div>
-            <div class="heading-actions"><button id="new-video-btn" class="button button-primary" type="button"><span>New video</span></button><button id="export-btn" class="button button-outline" type="button"><span>Export review</span></button></div>
+            <div class="heading-actions"><button id="open-practice" class="button button-outline" type="button">Practice</button><button id="new-video-btn" class="button button-primary" type="button"><span>New video</span></button><button id="export-btn" class="button button-outline" type="button"><span>Export review</span></button></div>
           </div>
 
           <div id="workspace-tabs" class="workspace-tabs" role="tablist" aria-label="ThrowLab views">
@@ -83,7 +83,7 @@
 
           <section id="practice-panel" class="panel practice-panel" role="tabpanel" aria-labelledby="tab-practice" tabindex="0" hidden>
             <div class="practice-head"><div><div class="eyebrow">LIVE DRILL</div><h2>Practice</h2><p>Five shadow throws. See your estimated 3D pose move while the camera counts clear reps.</p></div><div id="practice-count" class="practice-count" aria-live="polite">0 / 5 <small>REPS</small></div></div>
-            <div class="practice-actions"><button id="practice-start" class="button button-primary" type="button">Start five-rep set</button><button id="practice-stop" class="button button-outline" type="button" disabled>Stop set</button><label for="practice-view">MANNEQUIN VIEW<select id="practice-view" aria-label="Rotate mannequin"><option value="0">Front</option><option value="45">Three-quarter</option><option value="90">Side</option><option value="180">Back</option></select></label></div>
+            <div class="practice-actions"><label>CAMERA<select id="practice-facing"><option value="user">Front camera</option><option value="environment">Rear camera</option></select></label><button id="practice-start" class="button button-primary" type="button">Start five-rep set</button><button id="practice-stop" class="button button-outline" type="button" disabled>Stop set</button><label for="practice-view">MANNEQUIN VIEW<select id="practice-view" aria-label="Rotate mannequin"><option value="0">Front</option><option value="45">Three-quarter</option><option value="90">Side</option><option value="180">Back</option></select></label></div>
             <div class="practice-stage"><div class="practice-camera"><video id="practice-video" autoplay muted playsinline aria-label="Live camera and drill replay"></video><canvas id="practice-replay-canvas" width="640" height="450" aria-label="Replay annotations at review moments"></canvas><span id="practice-camera-label">LIVE CAMERA</span></div><div class="practice-mannequin"><canvas id="practice-canvas" width="640" height="450" role="img" aria-label="Estimated 3D joint mannequin from live camera"></canvas><span>ESTIMATED 3D POSE</span></div></div>
             <div id="practice-replay-controls" class="practice-replay-controls" hidden><button id="practice-replay-play" type="button">Play replay</button><label for="practice-replay-timeline">REPLAY<input id="practice-replay-timeline" type="range" min="0" max="1000" value="0" aria-label="Practice replay timeline" /></label><span id="practice-replay-time">00:00.00</span><button id="practice-save-video" type="button">Save to video library</button></div>
             <div id="practice-status" class="practice-status" role="status" aria-live="polite">Start a set and place your full body in frame. Bend the throwing elbow, then extend through each shadow throw.</div>
@@ -132,15 +132,15 @@
         </div>
       </main>
     </div>
-    <div id="record-modal" class="record-modal hidden" role="dialog" aria-modal="true" aria-labelledby="record-title"><div class="record-dialog"><div class="record-header"><div><div class="eyebrow">CAMERA CAPTURE</div><h2 id="record-title">Record your throw</h2></div><button id="close-record-btn" class="modal-close" type="button" aria-label="Close recorder">×</button></div><div class="camera-stage"><video id="camera-preview" autoplay muted playsinline></video><canvas id="live-pose-canvas" aria-label="Live joint overlay"></canvas><div id="live-elbow" class="live-elbow hidden">Elbow —</div></div><p id="live-pose-status" class="live-pose-status" role="status" aria-live="polite">Live joint tracking starts with the camera.</p><p id="record-status" class="record-status">Place the full body in frame. A side view makes the elbow easier to measure.</p><div class="record-actions"><button id="start-record-btn" class="button button-primary" type="button">● Start recording</button><button id="stop-record-btn" class="button button-outline" type="button" disabled>■ Stop & use video</button></div></div></div>
+    <div id="record-modal" class="record-modal hidden" role="dialog" aria-modal="true" aria-labelledby="record-title"><div class="record-dialog"><div class="record-header"><div><div class="eyebrow">CAMERA CAPTURE</div><h2 id="record-title">Record your throw</h2></div><button id="close-record-btn" class="modal-close" type="button" aria-label="Close recorder">×</button></div><div class="camera-stage"><video id="camera-preview" autoplay muted playsinline></video><canvas id="live-pose-canvas" aria-label="Live joint overlay"></canvas><div id="live-elbow" class="live-elbow hidden">Elbow —</div></div><p id="live-pose-status" class="live-pose-status" role="status" aria-live="polite">Live joint tracking starts with the camera.</p><p id="record-status" class="record-status">Place the full body in frame. A side view makes the elbow easier to measure.</p><div class="record-actions"><button id="flip-record-camera" class="button button-outline" type="button">Flip camera</button><button id="start-record-btn" class="button button-primary" type="button">● Start recording</button><button id="stop-record-btn" class="button button-outline" type="button" disabled>■ Stop & use video</button></div></div></div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=20261227-practice"></script>
+    <script src="./app.js?v=20261227-camera4"></script>
     <script src="./motion-analysis.js?v=20261227-workspace"></script>
     <script src="./fencingai.js?v=20261227-workspace"></script>
     <script src="./live-analysis.js?v=20261227-workspace"></script>
     <script src="./workspace-upgrade.js?v=20261227-cuelab2"></script>
     <script src="./cue-lab.js?v=20261227-cuelab3"></script>
     <script src="./coach-chat.js?v=20261227-coach4"></script>
-    <script src="./practice.js?v=20261227-practice3"></script>
+    <script src="./practice.js?v=20261227-camera4"></script>
   </body>
 </html>

@@ -302,3 +302,12 @@ button:disabled { opacity: .45; }
   .motion-assessment ul { grid-template-columns: 1fr; }
   .cue-result b { font-size: 15px; }
 }
+
+#practice-canvas { touch-action: none; cursor: grab; }
+#practice-canvas:active { cursor: grabbing; }
+#practice-facing { min-height: 37px; }
+.practice-mannequin, .practice-camera { background: var(--shell); }
+@media(max-width:760px){.practice-mannequin{grid-row:1}.heading-actions{flex-wrap:wrap}.heading-actions #open-practice{flex-basis:100%}}
+.practice-stage { grid-template-columns: minmax(0,1fr); position: relative; background: var(--shell); }
+.practice-camera { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.practice-mannequin { aspect-ratio: 16 / 11; }

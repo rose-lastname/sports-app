@@ -522,6 +522,7 @@ for (const id of ['angle-select', 'hand-select', 'thrower-name', 'notes']) $(id)
 $('hand-select').addEventListener('change', () => { state.phaseResults = {}; renderThrowAnalysis(); $('throw-analysis-status').textContent = 'Throwing hand changed. Analyze marked moments again.'; if (state.pose) showPoseMetrics(state.pose.landmarks, state.pose.time); refreshMotionMeasurements(); });
 
 let cameraStream = null;
+let cameraFacing = 'user';
 let recorder = null;
 let recordedChunks = [];
 let useRecording = false;
@@ -537,7 +538,7 @@ async function openRecorder() {
   $('start-record-btn').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Camera recording is unavailable in this browser or page context.');
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: cameraFacing }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     if (openId !== cameraOpenId) { stream.getTracks().forEach(track => track.stop()); return; }
     cameraStream = stream;
     $('camera-preview').srcObject = cameraStream;
@@ -559,6 +560,7 @@ function closeRecorder() {
   if (cameraStream) { cameraStream.getTracks().forEach(track => track.stop()); cameraStream = null; }
   $('camera-preview').srcObject = null;
   $('record-modal').classList.add('hidden');
+  $('flip-record-camera').disabled = false;
   $('record-status').classList.remove('recording-live');
   $('start-record-btn').disabled = false;
   $('stop-record-btn').disabled = true;
@@ -587,6 +589,7 @@ function startRecording() {
     recordedChunks = [];
   };
   recorder.start(250);
+  $('flip-record-camera').disabled = true;
   $('record-status').textContent = '● Recording — throw when ready.';
   $('record-status').classList.add('recording-live');
   $('start-record-btn').disabled = true;
@@ -667,3 +670,15 @@ renderSources();
 renderReference();
 new ResizeObserver(resizeCanvas).observe(canvas);
 window.addEventListener('beforeunload', () => { if (state.objectUrl) URL.revokeObjectURL(state.objectUrl); });
+
+$('open-practice').addEventListener('click',()=>{activateWorkspaceTab('practice');$('practice-panel').scrollIntoView({behavior:'smooth',block:'start'});});
+$('flip-record-camera').addEventListener('click',async()=>{
+ if(recorder?.state==='recording')return;
+ $('flip-record-camera').disabled=true;
+ await stopLivePose();
+ cameraStream?.getTracks().forEach(track=>track.stop());
+ cameraFacing=cameraFacing==='user'?'environment':'user';
+ analysisBusy=false;
+ await openRecorder();
+ $('flip-record-camera').disabled=false;
+});

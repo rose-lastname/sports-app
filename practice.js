@@ -9,6 +9,9 @@ let practiceGeneration = 0, practiceStream = null, practiceFrameId = null, pract
 let practiceChunks = [], practiceBlob = null, practiceUrl = null, practiceStartTime = 0;
 let practiceSamples = [], practiceReps = [], practiceCritiques = [], practicePose = null;
 let practiceScore = null;
+let practiceYaw = 0;
+const mannequinRest = Array.from({length:33},()=>({x:0,y:-.7,z:0}));
+for(const [i,x,y,z] of [[0,0,-.72,0],[11,-.2,-.5,0],[12,.2,-.5,0],[13,-.26,-.22,0],[14,.26,-.22,0],[15,-.29,.02,0],[16,.29,.02,0],[19,-.3,.08,0],[20,.3,.08,0],[23,-.13,0,0],[24,.13,0,0],[25,-.14,.4,0],[26,.14,.4,0],[27,-.15,.8,0],[28,.15,.8,0],[31,-.15,.84,-.13],[32,.15,.84,-.13]])mannequinRest[i]={x,y,z};
 let practiceStage = 'waiting', practiceDraft = null, practiceLastAt = 0, practiceLastWrist = null;
 let practiceLastRepAt = -Infinity, practiceLastAnalyzeAt = -Infinity, practiceFinishing = false;
 const practiceColor = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -38,12 +41,9 @@ function practiceMetrics(world, image, seconds) {
 function practiceDrawMannequin(world) {
   const ctx = practiceCtx, w = practiceCanvas.width, h = practiceCanvas.height;
   ctx.clearRect(0,0,w,h); ctx.fillStyle = practiceColor('--shell'); ctx.fillRect(0,0,w,h);
-  ctx.strokeStyle = practiceColor('--line'); ctx.lineWidth = 1;
-  for (let i=-3;i<=3;i++) { ctx.beginPath(); ctx.moveTo(w/2+i*65,h*.78); ctx.lineTo(w/2+i*110,h); ctx.stroke(); }
-  for (let i=0;i<4;i++) { const y=h*.78+i*i*13; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
-  if (!world?.[23] || !world?.[24]) { ctx.fillStyle=practiceColor('--muted'); ctx.font='16px DM Sans, sans-serif'; ctx.fillText('Pose appears when the full body is visible',35,h/2); return; }
+  world = world?.[23] && world?.[24] ? world : mannequinRest;
   const root = { x:(world[23].x+world[24].x)/2,y:(world[23].y+world[24].y)/2,z:(world[23].z+world[24].z)/2 };
-  const degrees = Number($('practice-view').value) || 0, yaw = degrees*Math.PI/180;
+  const yaw = practiceYaw*Math.PI/180;
   const project = index => {
     const p=world[index]; if (!p) return null;
     const x=p.x-root.x,z=p.z-root.z, rx=x*Math.cos(yaw)-z*Math.sin(yaw), rz=x*Math.sin(yaw)+z*Math.cos(yaw);
@@ -181,7 +181,7 @@ async function practiceFinish(completed=false, failure='') {
   practiceRecorder=null;
   if (poseLandmarker) try { await setPoseMode('IMAGE'); } catch (_) { /* Next analysis retries. */ }
   if (generation!==practiceGeneration) return;
-  analysisBusy=false;renderPhases();$('practice-start').disabled=false;$('practice-stop').disabled=true;
+  analysisBusy=false;renderPhases();$('practice-facing').disabled=false;$('practice-start').disabled=false;$('practice-stop').disabled=true;
   if (completed && practiceReps.length===5) { practiceSummary();$('practice-status').textContent=practiceBlob?'Five reps counted. Play the replay to see annotated review moments.':'Five reps counted. Video replay is unavailable in this browser; review the coach notes.'; }
   else $('practice-status').textContent=failure || `Set stopped at ${practiceReps.length} / 5. No grade was issued.`;
   practiceFinishing=false;practiceReplayUpdate();
@@ -194,11 +194,11 @@ async function practiceStart() {
   $('practice-result').innerHTML='<p>The set summary appears after five counted reps.</p>';
   $('practice-count').innerHTML='0 / 5 <small>REPS</small>';
   $('practice-replay-controls').hidden=true;$('practice-camera-label').textContent='LIVE CAMERA';
-  $('practice-start').disabled=true;$('practice-status').textContent='Requesting camera access…';
+  $('practice-facing').disabled=true;$('practice-start').disabled=true;$('practice-status').textContent='Requesting camera access…';
   analysisBusy=true;renderPhases();
   try {
     if (!navigator.mediaDevices?.getUserMedia || !practiceVideo.requestVideoFrameCallback) throw new Error('This browser needs camera access and video frame callbacks.');
-    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720}},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:$('practice-facing').value},width:{ideal:960},height:{ideal:720}},audio:false});
     if (generation!==practiceGeneration) {stream.getTracks().forEach(track=>track.stop());return;}
     practiceStream=stream;practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
     const model=await setPoseMode('VIDEO');
@@ -228,7 +228,11 @@ async function practiceStart() {
 }
 $('practice-start').addEventListener('click',practiceStart);
 $('practice-stop').addEventListener('click',()=>practiceFinish(false));
-$('practice-view').addEventListener('change',()=>practiceDrawMannequin(practicePose));
+$('practice-view').addEventListener('change',()=>{practiceYaw=Number($('practice-view').value);practiceDrawMannequin(practicePose);});
+let mannequinDrag=null;
+practiceCanvas.addEventListener('pointerdown',event=>{mannequinDrag=event.clientX;practiceCanvas.setPointerCapture(event.pointerId);});
+practiceCanvas.addEventListener('pointermove',event=>{if(mannequinDrag===null)return;practiceYaw+=(event.clientX-mannequinDrag)*.7;mannequinDrag=event.clientX;practiceDrawMannequin(practicePose);});
+for(const name of ['pointerup','pointercancel'])practiceCanvas.addEventListener(name,()=>{mannequinDrag=null;});
 $('practice-replay-play').addEventListener('click',()=>practiceVideo.paused?practiceVideo.play():practiceVideo.pause());
 $('practice-replay-timeline').addEventListener('input',event=>{if(practiceVideo.duration)practiceVideo.currentTime=Number(event.target.value)/1000*practiceVideo.duration;});
 practiceVideo.addEventListener('timeupdate',practiceReplayUpdate);
