@@ -1,15 +1,24 @@
-// Optional FencingAI Pose API adapter. The user supplies a key in the page;
-// it is never stored in localStorage or committed to this project.
-const FENCING_API = 'https://api.fencingai.org';
+// The same-origin demo backend adds the private FencingAI key to requests.
+const FENCING_API = './api/fencing';
 const fencingCanvas = $('fencing-canvas');
 const fencingCtx = fencingCanvas.getContext('2d');
 let fencingPeople = [];
 let fencingPrice = null;
 let fencingBusy = false;
 let fencingGeneration = 0;
+let fencingBackendReady = false;
 
 function fencingStatus(message) { $('fencing-status').textContent = message; }
-function fencingKey() { return $('fencing-key').value.trim(); }
+function fencingBackendMessage() { return fencingBackendReady ? 'Backend connected. Load a video, then find the athlete and preview the token cost.' : 'FencingAI needs the local backend. Run node server.js with POSE_API_KEY or POSE_API_ENV_FILE set; GitHub Pages runs the local 2D demo only.'; }
+async function checkFencingBackend() {
+  try {
+    const response = await fetch(`${FENCING_API}/status`, { cache: 'no-store' });
+    const data = await response.json();
+    fencingBackendReady = response.ok && data.configured === true;
+  } catch (_) { fencingBackendReady = false; }
+  fencingStatus(fencingBackendMessage());
+  updateFencingButtons();
+}
 function fencingSettings() {
   const start = Number($('fencing-start').value), end = Number($('fencing-end').value), fps = Number($('fencing-fps').value);
   if (!state.file || !Number.isFinite(video.duration) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > video.duration + 0.05 || end - start > 60.001 || ![10, 15, 30].includes(fps)) return null;
@@ -18,7 +27,7 @@ function fencingSettings() {
 function selectedPerson() { const value = $('fencing-person').value; return value === '' ? null : fencingPeople[Number(value)] || null; }
 function fencingSignature() { return JSON.stringify({ settings: fencingSettings(), target: selectedPerson()?.target }); }
 function updateFencingButtons() {
-  const ready = Boolean(state.file && fencingKey() && fencingSettings() && !fencingBusy);
+  const ready = Boolean(state.file && fencingBackendReady && fencingSettings() && !fencingBusy);
   $('fencing-people-btn').disabled = !ready;
   $('fencing-person').disabled = !fencingPeople.length || fencingBusy;
   $('fencing-price-btn').disabled = !ready || !selectedPerson();
@@ -27,7 +36,7 @@ function updateFencingButtons() {
 function invalidateFencingPrice() { fencingPrice = null; updateFencingButtons(); }
 
 async function fencingRequest(path, options = {}) {
-  const response = await fetch(`${FENCING_API}${path}`, { ...options, headers: { Authorization: `Bearer ${fencingKey()}`, ...(options.headers || {}) } });
+  const response = await fetch(`${FENCING_API}${path}`, { ...options, headers: { 'X-ThrowLab-Request': '1', ...(options.headers || {}) } });
   let data;
   try { data = await response.json(); } catch (_) { data = {}; }
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : typeof data.error === 'string' ? data.error : `FencingAI returned ${response.status}.`);
@@ -35,7 +44,7 @@ async function fencingRequest(path, options = {}) {
 }
 
 async function findFencingPeople() {
-  if (!state.file || !fencingKey() || !fencingSettings()) { fencingStatus('Load a video, enter a key, and choose a valid time range first.'); return; }
+  if (!state.file || !fencingBackendReady || !fencingSettings()) { fencingStatus('Load a video, start the backend, and choose a valid time range first.'); return; }
   const generation = ++fencingGeneration;
   fencingBusy = true; fencingPeople = []; fencingPrice = null; updateFencingButtons();
   fencingStatus('Sending one frame to FencingAI to find the athlete…');
@@ -50,7 +59,7 @@ async function findFencingPeople() {
     $('fencing-people-image').classList.toggle('hidden', !image);
     if (image && /^[A-Za-z0-9+/=]+$/.test(image)) $('fencing-people-image').src = `data:image/jpeg;base64,${image}`;
     fencingStatus(fencingPeople.length ? `Found ${fencingPeople.length} athlete${fencingPeople.length === 1 ? '' : 's'}. Choose one, then preview the token cost.` : 'No athlete found. Try a frame where the full body is visible.');
-  } catch (error) { if (generation === fencingGeneration) fencingStatus(`Could not find athletes: ${error.message}. If the browser blocks API access, import a FencingAI result JSON.`); }
+  } catch (error) { if (generation === fencingGeneration) fencingStatus(`Could not find athletes: ${error.message}. You can still import a FencingAI result JSON.`); }
   finally { if (generation === fencingGeneration) { fencingBusy = false; updateFencingButtons(); } }
 }
 
@@ -141,7 +150,7 @@ async function runFencingAnalysis() {
     } while (['queued', 'running', 'processing', 'pending'].includes(job.status));
     if (job.status !== 'done') throw new Error(job.message || `Job ended with status ${job.status}`);
     importFencingResult(job, settings.start);
-  } catch (error) { if (generation === fencingGeneration) fencingStatus(`3D analysis unavailable: ${error.message}. If browser access is blocked, run the API from its downloaded folder and import the result JSON.`); }
+  } catch (error) { if (generation === fencingGeneration) fencingStatus(`3D analysis unavailable: ${error.message}. You can also run the starter script and import its result JSON.`); }
   finally { if (generation === fencingGeneration) { fencingBusy = false; updateFencingButtons(); } }
 }
 
@@ -183,12 +192,11 @@ function resetFencingAnalysis() {
   $('fencing-person').innerHTML = '<option value="">Choose athlete</option>';
   $('fencing-people-image').classList.add('hidden');
   $('fencing-people-image').removeAttribute('src');
-  fencingStatus('Enter your own FencingAI key to find the athlete and preview the token cost. The key stays in this browser session.');
+  fencingStatus(fencingBackendMessage());
   updateFencingButtons();
   drawFencingOverlay(null);
 }
 
-$('fencing-key').addEventListener('input', () => { fencingPeople = []; $('fencing-person').innerHTML = '<option value="">Choose athlete</option>'; invalidateFencingPrice(); });
 for (const id of ['fencing-start', 'fencing-end', 'fencing-fps']) $(id).addEventListener('input', invalidateFencingPrice);
 $('fencing-person').addEventListener('change', invalidateFencingPrice);
 $('fencing-people-btn').addEventListener('click', findFencingPeople);
@@ -205,3 +213,4 @@ video.addEventListener('loadedmetadata', () => {
   invalidateFencingPrice();
 });
 updateFencingButtons();
+checkFencingBackend();

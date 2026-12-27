@@ -481,24 +481,36 @@ let cameraStream = null;
 let recorder = null;
 let recordedChunks = [];
 let useRecording = false;
+let cameraOpenId = 0;
 
 async function openRecorder() {
+  if (analysisBusy) { notify('Finish the current analysis or camera preview first.'); return; }
+  const openId = ++cameraOpenId;
+  analysisBusy = true;
+  renderPhases();
   $('record-modal').classList.remove('hidden');
   $('record-status').textContent = 'Requesting camera access…';
   $('start-record-btn').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Camera recording is unavailable in this browser or page context.');
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (openId !== cameraOpenId) { stream.getTracks().forEach(track => track.stop()); return; }
+    cameraStream = stream;
     $('camera-preview').srcObject = cameraStream;
     await $('camera-preview').play();
     $('record-status').textContent = 'Place your full body in frame. Side view works best for elbow measurements.';
     $('start-record-btn').disabled = false;
+    startLivePose();
   } catch (error) {
+    if (openId !== cameraOpenId) return;
     $('record-status').textContent = error.name === 'NotAllowedError' ? 'Camera access was denied. Allow it in the browser, then try again.' : `${error.message} Try opening the app through localhost or HTTPS.`;
+    analysisBusy = false;
+    renderPhases();
   }
 }
 
 function closeRecorder() {
+  cameraOpenId++;
   if (recorder?.state === 'recording') { useRecording = false; recorder.stop(); }
   if (cameraStream) { cameraStream.getTracks().forEach(track => track.stop()); cameraStream = null; }
   $('camera-preview').srcObject = null;
@@ -506,6 +518,7 @@ function closeRecorder() {
   $('record-status').classList.remove('recording-live');
   $('start-record-btn').disabled = false;
   $('stop-record-btn').disabled = true;
+  stopLivePose().finally(() => { analysisBusy = false; renderPhases(); });
 }
 
 function startRecording() {
