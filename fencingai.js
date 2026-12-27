@@ -102,7 +102,7 @@ function fencingMetrics(frame, previous, names) {
     torso = Math.round(Math.atan2(Math.hypot(dx, dz), Math.abs(dy)) * 180 / Math.PI);
   }
   const oldWrist = previous?.joints?.[wristIndex], dt = frame.time - (previous?.time ?? frame.time);
-  if ([wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.round(Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt * 10) / 10;
+  if (!frame.interpolated && !previous?.interpolated && [wrist, oldWrist].every(point => Array.isArray(point) && point.slice(0, 3).every(Number.isFinite)) && dt > 0.001 && dt < 0.5) speed = Math.round(Math.hypot(...wrist.slice(0, 3).map((value, i) => value - oldWrist[i])) / dt * 10) / 10;
   return { elbow: elbowAngle, shoulder: shoulderAngle, torso, speed };
 }
 
@@ -115,15 +115,17 @@ function importFencingResult(payload, requestedStart = Number($('fencing-start')
   const names = jointNames.map(name => String(name).toLowerCase().replace(/[ -]/g, '_'));
   const firstTime = Number(result.frames[0].t ?? result.frames[0].time);
   const offset = requestedStart > 0 && firstTime < requestedStart - 0.2 ? requestedStart : 0;
-  const frames = result.frames.map(frame => ({ time: Number(frame.t ?? frame.time) + offset, joints: frame.joints, points: frame.joints_2d, detected: frame.detected !== false && Array.isArray(frame.joints) && frame.joints.length > 0 })).filter(frame => Number.isFinite(frame.time)).sort((a, b) => a.time - b.time);
+  const frames = result.frames.map(frame => ({ time: Number(frame.t ?? frame.time) + offset, joints: frame.joints, points: frame.joints_2d, interpolated: frame.interpolated === true, detected: frame.detected !== false && Array.isArray(frame.joints) && frame.joints.length > 0 })).filter(frame => Number.isFinite(frame.time)).sort((a, b) => a.time - b.time);
   if (!frames.length) throw new Error('No timestamped pose frames were found');
   for (let i = 0; i < frames.length; i++) Object.assign(frames[i], fencingMetrics(frames[i], frames[i - 1], names));
   state.motionFencing = { frames, names, skeleton: result.skeleton || root.skeleton || [], fps: result.video?.fps || root.video?.fps || 30 };
   state.motionSource = 'fencing';
+  lastRenderedFrameKey = '';
   renderMotionSummary();
   renderMotionAt(video.currentTime || 0);
   fencingStatus(`Loaded ${frames.length} FencingAI 3D frames. Play or scrub the video to see the overlay and measurements.`);
-  $('motion-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  activateWorkspaceTab('motion');
+  $('workspace-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function runFencingAnalysis() {

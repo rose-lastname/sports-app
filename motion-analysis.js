@@ -7,6 +7,8 @@ let motionScan = null;
 let replayCallback = null;
 let lastChartDraw = 0;
 let poseTimestampMs = 0;
+let reviewMoments = [];
+let lastRenderedFrameKey = '';
 const motionChart = $('motion-chart');
 const motionCtx = motionChart.getContext('2d');
 const POSE_JOINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
@@ -64,9 +66,63 @@ function nearestMotionFrame(frames, time) {
 function motionUnit() { return state.motionSource === 'fencing' ? 'm/s · 3D' : 'torso lengths/s · 2D'; }
 function metricText(value, metric) { return value == null || !Number.isFinite(value) ? '—' : `${Number.isInteger(value) ? value : value.toFixed(1)}${metric === 'speed' ? (state.motionSource === 'fencing' ? ' m/s' : ' torso/s') : '°'}`; }
 
+function buildReviewMoments(frames) {
+  if (!frames.length || (state.motionSource === 'local' && !state.motionLocal.complete)) return [];
+  const usable = frames.filter(frame => frame.detected && !frame.interpolated);
+  if (frames.length < 10) return [];
+  const moments = [];
+  const coverage = usable.length / frames.length;
+  if (coverage < 0.75) {
+    const firstGap = frames.find(frame => !frame.detected || frame.interpolated) || frames[0];
+    moments.push({ time: firstGap.time, title: 'Clearer camera view', detail: `Joints were tracked in ${Math.round(coverage * 100)}% of frames. Keep your full body and throwing arm visible, with steadier light.`, kind: 'review' });
+  }
+  if (coverage < 0.6) return moments;
+
+  const elbows = usable.filter(frame => Number.isFinite(frame.elbow));
+  if (elbows.length / usable.length < 0.6) {
+    const hiddenElbow = usable.find(frame => !Number.isFinite(frame.elbow)) || usable[0];
+    moments.push({ time: hiddenElbow.time, title: 'Show the throwing elbow', detail: 'The elbow angle is missing in many frames. Try a side view with the full arm in frame.', kind: 'review' });
+  } else {
+    let lowest = Infinity, opening = 0, openingFrame = elbows[0];
+    for (const frame of elbows) {
+      if (frame.elbow < lowest) lowest = frame.elbow;
+      if (frame.elbow - lowest > opening) { opening = frame.elbow - lowest; openingFrame = frame; }
+    }
+    if (opening < 25) moments.push({ time: openingFrame.time, title: 'Review elbow opening', detail: `Visible elbow opening is ${Math.round(opening)}°. Check the arm path through the throw; camera angle can hide this movement.`, kind: 'review' });
+  }
+
+  const tilts = usable.filter(frame => Number.isFinite(frame.torso));
+  if (tilts.length >= 5) {
+    const low = tilts.reduce((a, b) => a.torso < b.torso ? a : b);
+    const high = tilts.reduce((a, b) => a.torso > b.torso ? a : b);
+    if (high.torso - low.torso > 25) moments.push({ time: high.time, title: 'Review torso lean', detail: `Torso tilt changes ${Math.round(high.torso - low.torso)}°. Watch your balance while stepping and throwing.`, kind: 'review' });
+  }
+
+  const speedFrames = usable.filter(frame => Number.isFinite(frame.speed) && frame.speed > 0);
+  if (speedFrames.length >= 5) {
+    const sorted = speedFrames.map(frame => frame.speed).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const fast = sorted[Math.floor(sorted.length * 0.9)];
+    const peak = speedFrames.reduce((a, b) => a.speed > b.speed ? a : b);
+    moments.unshift({ time: peak.time, title: 'Fastest hand movement', detail: `${metricText(peak.speed, 'speed')} at this frame. Compare it with the moment the ball leaves your hand; the app does not track the ball.`, kind: 'peak' });
+    if (median > 0 && fast / median < 1.5) moments.push({ time: peak.time, title: 'Review arm acceleration', detail: `Fast hand speed is ${((fast / median)).toFixed(1)}× the clip median. Check whether your arm accelerates smoothly; slow practice can look different.`, kind: 'review' });
+  }
+  return moments.slice(0, 4);
+}
+
+function renderReviewMoments(frames) {
+  reviewMoments = buildReviewMoments(frames);
+  const list = $('review-moments-list');
+  if (!reviewMoments.length) {
+    list.innerHTML = `<p class="review-empty">${frames.length && (state.motionSource === 'fencing' || state.motionLocal.complete) ? 'No clear movement cue was flagged. Review the elbow and speed chart alongside your coaching notes.' : 'Scan a full throw to see specific moments worth a closer look.'}</p>`;
+    return;
+  }
+  list.innerHTML = reviewMoments.map((moment, index) => `<button class="review-moment ${moment.kind}" type="button" data-review-index="${index}" aria-label="Jump to ${moment.title} at ${timecode(moment.time)}"><span class="moment-time">${timecode(moment.time)} · ${moment.kind === 'peak' ? 'SPEED PEAK' : 'REVIEW'}</span><strong>${moment.title}</strong><small>${moment.detail}</small></button>`).join('');
+}
+
 function renderMovementAssessment(frames) {
   const box = $('motion-assessment');
-  const measured = frames.filter(frame => frame.detected);
+  const measured = frames.filter(frame => frame.detected && !frame.interpolated);
   const angles = measured.map(frame => frame.elbow).filter(Number.isFinite);
   const speeds = measured.map(frame => frame.speed).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
   const tilts = measured.map(frame => frame.torso).filter(Number.isFinite);
@@ -91,9 +147,9 @@ function renderMovementAssessment(frames) {
 
 function renderMotionSummary() {
   const frames = motionFrames();
-  const detected = frames.filter(frame => frame.detected).length;
-  const elbowValues = frames.map(frame => frame.elbow).filter(Number.isFinite);
-  const speedValues = frames.map(frame => frame.speed).filter(Number.isFinite);
+  const detected = frames.filter(frame => frame.detected && !frame.interpolated).length;
+  const elbowValues = frames.filter(frame => !frame.interpolated).map(frame => frame.elbow).filter(Number.isFinite);
+  const speedValues = frames.filter(frame => !frame.interpolated).map(frame => frame.speed).filter(Number.isFinite);
   $('motion-frame-count').textContent = frames.length ? frames.length.toLocaleString() : '—';
   $('motion-peak-speed').textContent = speedValues.length ? speedValues.reduce((max, value) => Math.max(max, value), 0).toFixed(1) : '—';
   $('motion-speed-unit').textContent = motionUnit();
@@ -104,6 +160,7 @@ function renderMotionSummary() {
   $('motion-local-source').setAttribute('aria-pressed', String(state.motionSource === 'local'));
   $('motion-fencing-source').setAttribute('aria-pressed', String(state.motionSource === 'fencing'));
   renderMovementAssessment(frames);
+  renderReviewMoments(frames);
   drawMotionChart();
 }
 
@@ -139,6 +196,13 @@ function drawMotionChart() {
     drawing = true;
   }
   motionCtx.stroke();
+  for (const moment of reviewMoments) {
+    const x = xOf(moment.time);
+    motionCtx.strokeStyle = moment.kind === 'peak' ? '#83d7ff' : '#f3b98e';
+    motionCtx.setLineDash([3, 4]); motionCtx.lineWidth = 1;
+    motionCtx.beginPath(); motionCtx.moveTo(x, pad.top); motionCtx.lineTo(x, h - pad.bottom); motionCtx.stroke();
+  }
+  motionCtx.setLineDash([]);
   const cursor = xOf(Math.max(start, Math.min(end, video.currentTime || 0)));
   motionCtx.strokeStyle = '#f3b98e'; motionCtx.lineWidth = 1;
   motionCtx.beginPath(); motionCtx.moveTo(cursor, pad.top); motionCtx.lineTo(cursor, h - pad.bottom); motionCtx.stroke();
@@ -146,13 +210,23 @@ function drawMotionChart() {
 
 function renderMotionAt(time) {
   const frames = motionFrames();
-  if (!frames.length) return;
+  if (!frames.length) { $('video-insights').classList.add('hidden'); return; }
   const frame = nearestMotionFrame(frames, time);
   state.pose = state.motionSource === 'local' && frame?.pose ? { time: video.currentTime, landmarks: frame.pose } : null;
   $('save-reference-btn').disabled = !state.pose || frame.elbow == null;
   drawPose();
   if (typeof drawFencingOverlay === 'function') drawFencingOverlay(frame);
-  $('motion-current').innerHTML = frame ? `<span><b>${timecode(frame.time)}</b></span><span>Elbow <b>${metricText(frame.elbow, 'elbow')}</b></span><span>Shoulder <b>${metricText(frame.shoulder, 'shoulder')}</b></span><span>Torso tilt <b>${metricText(frame.torso, 'torso')}</b></span><span>Wrist speed <b>${metricText(frame.speed, 'speed')}</b></span>` : 'No measured frame at this time.';
+  const frameKey = frame ? `${state.motionSource}:${frame.time}` : '';
+  if (frameKey !== lastRenderedFrameKey) {
+    lastRenderedFrameKey = frameKey;
+    $('motion-current').innerHTML = frame ? `<span><b>${timecode(frame.time)}</b></span><span>Elbow <b>${metricText(frame.elbow, 'elbow')}</b></span><span>Shoulder <b>${metricText(frame.shoulder, 'shoulder')}</b></span><span>Torso tilt <b>${metricText(frame.torso, 'torso')}</b></span><span>Throwing-hand speed <b>${metricText(frame.speed, 'speed')}</b></span>` : 'No measured frame at this time.';
+    $('video-insights').classList.toggle('hidden', !frame?.detected);
+    if (frame?.detected) {
+      $('video-elbow').textContent = metricText(frame.elbow, 'elbow');
+      $('video-speed').textContent = metricText(frame.speed, 'speed');
+      $('video-speed-source').textContent = state.motionSource === 'fencing' ? '3D wrist speed · not ball speed' : '2D body-scaled estimate · not ball speed';
+    }
+  }
   if (performance.now() - lastChartDraw > 120) { lastChartDraw = performance.now(); drawMotionChart(); }
 }
 
@@ -200,8 +274,11 @@ async function scanFullVideo() {
   video.pause();
   state.motionLocal = { frames: [], skipped: 0, complete: false };
   state.motionSource = 'local';
+  lastRenderedFrameKey = '';
+  $('video-insights').classList.add('hidden');
   $('scan-video-btn').disabled = true;
   $('play-analysis-btn').disabled = true;
+  $('playback-speed').disabled = true;
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn', 'analyze-throw-btn', 'angle-btn', 'grid-btn']) $(id).disabled = true;
   renderPhases();
   $('scan-status').textContent = 'Loading pose model…';
@@ -263,6 +340,7 @@ async function scanFullVideo() {
     if (run === analysisRun && state.file) {
       for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'analyze-btn', 'angle-btn', 'grid-btn']) $(id).disabled = false;
       $('scan-video-btn').disabled = false;
+      $('playback-speed').disabled = false;
       if (state.motionLocal.complete) { video.currentTime = 0; $('scan-progress-fill').style.width = '100%'; }
     }
     renderPhases();
@@ -283,6 +361,8 @@ function resetMotionAnalysis() {
   $('scan-status').textContent = 'Load or record a video to scan its presented frames.';
   $('scan-progress-fill').style.width = '0%';
   $('motion-current').textContent = 'Scrub the video after a scan to see measurements at each frame.';
+  $('video-insights').classList.add('hidden');
+  lastRenderedFrameKey = '';
   if (typeof resetFencingAnalysis === 'function') resetFencingAnalysis();
   renderMotionSummary();
 }
@@ -291,18 +371,20 @@ function refreshMotionMeasurements() {
   const frames = state.motionLocal.frames;
   for (let i = 0; i < frames.length; i++) Object.assign(frames[i], localMetrics(frames[i].pose, frames[i - 1], frames[i].time));
   if (typeof refreshFencingMeasurements === 'function') refreshFencingMeasurements();
+  lastRenderedFrameKey = '';
   renderMotionSummary();
   renderMotionAt(video.currentTime || 0);
 }
 
 function exportMotionData() {
   const frames = motionFrames();
-  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, wristSpeed: frame.speed })) } : null;
+  return frames.length ? { source: state.motionSource === 'fencing' ? 'FencingAI Pose API 3D' : 'MediaPipe local 2D', speedUnits: motionUnit(), skippedPresentedFrames: state.motionSource === 'local' ? state.motionLocal.skipped : null, reviewMoments: reviewMoments.map(moment => ({ timeSeconds: moment.time, title: moment.title, detail: moment.detail, kind: moment.kind })), frames: frames.map(frame => ({ timeSeconds: frame.time, poseDetected: frame.detected, interpolated: Boolean(frame.interpolated), elbowDegrees: frame.elbow, shoulderDegrees: frame.shoulder, torsoTiltDegrees: frame.torso, wristSpeed: frame.speed })) } : null;
 }
 
 $('scan-video-btn').addEventListener('click', scanFullVideo);
 $('stop-scan-btn').addEventListener('click', () => stopMotionScan('stopped'));
-$('play-analysis-btn').addEventListener('click', async () => { if (!motionFrames().length || !state.file) return; video.pause(); video.currentTime = 0; try { await video.play(); } catch (_) { notify('Could not play this video.'); } });
+$('play-analysis-btn').addEventListener('click', async () => { if (!motionFrames().length || !state.file) return; video.pause(); video.currentTime = motionFrames()[0].time; try { await video.play(); } catch (_) { notify('Could not play this video.'); } });
+$('review-moments-list').addEventListener('click', event => { const button = event.target.closest('[data-review-index]'); if (!button || !state.file) return; const moment = reviewMoments[Number(button.dataset.reviewIndex)]; if (!moment) return; video.pause(); video.currentTime = moment.time; $('video').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 $('motion-metric').addEventListener('change', drawMotionChart);
 $('motion-local-source').addEventListener('click', () => { if (!state.motionLocal.frames.length) return; state.motionSource = 'local'; renderMotionSummary(); renderMotionAt(video.currentTime || 0); scheduleReplayCallback(); });
 $('motion-fencing-source').addEventListener('click', () => { if (!state.motionFencing?.frames.length) return; state.motionSource = 'fencing'; renderMotionSummary(); renderMotionAt(video.currentTime || 0); scheduleReplayCallback(); });

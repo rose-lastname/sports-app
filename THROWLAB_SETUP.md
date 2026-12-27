@@ -13,15 +13,17 @@ Open `http://127.0.0.1:8787/`. The backend binds to localhost, serves the app, a
 ## Review a throw
 
 1. Load a local MP4, MOV, or WebM clip, or select **Record** and make one.
-2. Choose the throwing hand. Select **Track joints & review throw** under **Full video analysis**.
-3. When the scan finishes, select **Play analyzed video** or scrub the video or chart. The skeleton, elbow degrees, shoulder angle, torso tilt, and wrist speed follow the video.
-4. Switch the chart metric to see how each measurement changes. Export the review to save frame timestamps and numbers as JSON.
+2. Choose the throwing hand. Open the **Motion & coaching** tab and select **Track joints & review throw**.
+3. When the scan finishes, select **Play analyzed video** or scrub the video or chart. The joint overlay, elbow degrees, shoulder angle, torso tilt, and hand speed follow the video. Use the **Speed** menu beside the player timeline for slow motion, down to 0.25×.
+4. Select a card under **Moments to review** to jump to a speed peak or a movement cue. Switch the chart metric to see how each measurement changes. Export the review to save frame timestamps and numbers as JSON.
+
+The video player stays on screen while **Review tools**, **Motion & coaching**, **FencingAI 3D**, **Videos**, and **Notes** switch the workspace below it. The tabs support Left/Right Arrow, Home, and End keys.
 
 The **Record** camera preview also draws joints and updates the elbow angle live at up to about 15 samples per second. This is a local 2D estimate; recording still works if live tracking is unavailable.
 
 The local scan uses MediaPipe Pose Landmarker in video mode. It processes browser-presented frames at slow playback and reports missed presented frames. Browsers may skip source frames, especially with high-frame-rate footage or a slow device. The elbow and shoulder angles are 2D image measurements; they depend on camera view and visible joints. Local wrist speed is measured relative to the shoulder in **torso lengths per second**, not meters per second or miles per hour.
 
-The **favorable movement cues** count checks three simple signals across one clip: elbow opening at least 25°, 90th-percentile wrist speed at least 1.5 times its median, and torso tilt range at most 25°. This is an experimental motion summary, not a validated form score. It cannot tell whether a pass was accurate or whether the movement was safe. Your separate coaching checklist records your own observations.
+The **favorable movement cues** count checks three simple signals across one clip: elbow opening at least 25°, 90th-percentile wrist speed at least 1.5 times its median, and torso tilt range at most 25°. The timestamped review cards use these same signals, along with pose coverage and peak speed, to point to frames worth checking. These are experimental movement cues, not a validated form score. They cannot tell whether a pass was accurate or whether the movement was safe. Your separate coaching checklist records your own observations.
 
 ## Optional FencingAI 3D analysis
 

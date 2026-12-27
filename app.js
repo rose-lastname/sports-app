@@ -37,6 +37,7 @@ const ctx = canvas.getContext('2d');
 const poseCanvas = $('pose-canvas');
 const poseCtx = poseCanvas.getContext('2d');
 const state = { file: null, objectUrl: null, phases: {}, phaseResults: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
+const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', fencing: 'fencing-panel', videos: 'source-panel', notes: 'notes-panel' };
 let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
@@ -53,6 +54,23 @@ function notify(message) {
   toast.classList.add('visible');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 2800);
+}
+
+function activateWorkspaceTab(name, focusTab = false) {
+  if (!Object.hasOwn(WORKSPACE_TABS, name)) return;
+  for (const [tab, panel] of Object.entries(WORKSPACE_TABS)) {
+    const selected = tab === name;
+    $(panel).hidden = !selected;
+    $(`tab-${tab}`).setAttribute('aria-selected', String(selected));
+    $(`tab-${tab}`).tabIndex = selected ? 0 : -1;
+  }
+  $('workspace-grid').classList.toggle('wide-video', name !== 'review');
+  for (const link of document.querySelectorAll('.side-nav a')) {
+    const target = link.getAttribute('href');
+    const belongs = name === 'review' ? target === '#review' : `#${WORKSPACE_TABS[name]}` === target;
+    link.classList.toggle('active', belongs);
+  }
+  if (focusTab) $(`tab-${name}`).focus();
 }
 
 function timecode(seconds) {
@@ -130,6 +148,7 @@ function loadVideo(file) {
   resetMotionAnalysis();
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   state.file = file;
+  activateWorkspaceTab('review');
   state.source = pendingSource;
   pendingSource = null;
   state.objectUrl = URL.createObjectURL(file);
@@ -142,6 +161,8 @@ function loadVideo(file) {
   $('save-reference-btn').disabled = true;
   video.src = state.objectUrl;
   video.load();
+  video.defaultPlaybackRate = Number($('playback-speed').value);
+  video.playbackRate = video.defaultPlaybackRate;
   stage.classList.add('loaded');
   stage.classList.remove('measuring');
   $('angle-btn').setAttribute('aria-pressed', 'false');
@@ -149,6 +170,7 @@ function loadVideo(file) {
   $('tool-hint').textContent = 'Use the timeline to find each phase';
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn']) $(id).disabled = false;
   $('scan-video-btn').disabled = false;
+  $('playback-speed').disabled = false;
   renderPhases();
   renderThrowAnalysis();
   $('throw-analysis-status').textContent = 'Mark at least one moment, then analyze it.';
@@ -185,6 +207,7 @@ function removeVideo() {
   $('video-status').textContent = 'NO VIDEO LOADED';
   $('tool-hint').textContent = 'Upload a clip to begin';
   for (const id of ['play-btn', 'back-btn', 'forward-btn', 'timeline', 'grid-btn', 'angle-btn', 'clear-angle-btn', 'analyze-btn', 'remove-video-btn', 'save-reference-btn']) $(id).disabled = true;
+  $('playback-speed').disabled = true;
   $('current-time').textContent = '00:00.00';
   $('duration').textContent = '00:00.00';
   $('timeline').value = 0;
@@ -454,6 +477,12 @@ $('back-btn').addEventListener('click', () => { video.pause(); video.currentTime
 $('forward-btn').addEventListener('click', () => { video.pause(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 1 / 30); });
 $('timeline').addEventListener('input', event => { video.currentTime = Number(event.target.value) / 1000 * (video.duration || 0); });
 for (const name of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'seeked']) video.addEventListener(name, syncPlayer);
+$('playback-speed').addEventListener('change', () => {
+  const rate = Number($('playback-speed').value);
+  if (![0.25, 0.5, 0.75, 1, 1.5].includes(rate)) return;
+  video.defaultPlaybackRate = rate;
+  if (!analysisBusy) video.playbackRate = rate;
+});
 video.addEventListener('error', () => notify('The browser could not play this file. Try MP4 or WebM.'));
 $('grid-btn').addEventListener('click', () => { state.grid = !state.grid; $('grid-overlay').classList.toggle('visible', state.grid); $('grid-btn').setAttribute('aria-pressed', String(state.grid)); });
 $('angle-btn').addEventListener('click', () => { state.measuring = !state.measuring; if (state.measuring) video.pause(); stage.classList.toggle('measuring', state.measuring); $('angle-btn').setAttribute('aria-pressed', String(state.measuring)); $('tool-hint').textContent = state.measuring ? 'Click three points: start, joint, end' : 'Use the timeline to find each phase'; });
@@ -583,7 +612,35 @@ $('export-btn').addEventListener('click', () => {
   notify('Review exported as JSON.');
 });
 
+const workspaceTabButtons = [...$('workspace-tabs').querySelectorAll('[role="tab"]')];
+for (const button of workspaceTabButtons) button.addEventListener('click', () => activateWorkspaceTab(button.dataset.tab));
+$('workspace-tabs').addEventListener('keydown', event => {
+  const current = workspaceTabButtons.indexOf(document.activeElement);
+  if (current < 0) return;
+  let next;
+  if (event.key === 'ArrowRight') next = (current + 1) % workspaceTabButtons.length;
+  else if (event.key === 'ArrowLeft') next = (current - 1 + workspaceTabButtons.length) % workspaceTabButtons.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = workspaceTabButtons.length - 1;
+  else return;
+  event.preventDefault();
+  activateWorkspaceTab(workspaceTabButtons[next].dataset.tab, true);
+});
+for (const link of document.querySelectorAll('.side-nav a')) link.addEventListener('click', event => {
+  const target = link.getAttribute('href');
+  const name = Object.entries(WORKSPACE_TABS).find(([, panel]) => `#${panel}` === target)?.[0] || 'review';
+  event.preventDefault();
+  activateWorkspaceTab(name, true);
+  if (target === '#phase-panel') {
+    for (const navLink of document.querySelectorAll('.side-nav a')) navLink.classList.toggle('active', navLink === link);
+  }
+  if (target === '#phase-panel') $('phase-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else $('workspace-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
 restoreReview();
+const initialTab = Object.entries(WORKSPACE_TABS).find(([, panel]) => `#${panel}` === location.hash)?.[0] || 'review';
+activateWorkspaceTab(initialTab);
 renderPhases();
 renderThrowAnalysis();
 renderChecks();
