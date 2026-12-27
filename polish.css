@@ -311,3 +311,27 @@ button:disabled { opacity: .45; }
 .practice-stage { grid-template-columns: minmax(0,1fr); position: relative; background: var(--shell); }
 .practice-camera { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .practice-mannequin { aspect-ratio: 16 / 11; }
+
+/* Coach rail: clear hierarchy, larger measurements, quieter conversation. */
+.coach-panel { padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); align-self: start; }
+.coach-head h2 { font-size: 22px; }
+.coach-intro { font-size: 13px; margin: 12px 0 16px; }
+.coach-context { border-bottom: 0; color: var(--muted); }
+.coach-readouts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 0 16px; font-variant-numeric: tabular-nums; }
+.coach-readouts span { display:block; font-size: 9px; letter-spacing: .1em; color:var(--muted); }
+.coach-readouts strong { display:block; margin-top:6px; font:500 23px/1.2 'Space Grotesk',sans-serif; letter-spacing:-.04em; }
+.coach-analysis-link { width:100%; text-align:left; padding:10px 0; border:0; border-block:1px solid var(--line); color:var(--cream); background:transparent; font-size:12px; }
+.coach-analysis-link:hover { color:var(--red); }
+.coach-messages { min-height:160px; max-height:420px; gap:22px; padding:20px 0; }
+.coach-message p { font-size:13px; line-height:1.65; }
+.coach-message > span { margin-bottom:8px; }
+.coach-message-assistant { padding-left:12px; border-left:2px solid var(--red); }
+.coach-message-user { border-radius:7px 7px 2px 7px; padding:10px 13px; }
+.coach-message p b { color:var(--muted); font-size:11px; }
+.coach-form input { min-height:44px; font-size:14px; }
+.coach-form button { min-height:44px; }
+.coach-prompts button { min-height:34px; }
+.video-insights b { font-size:19px; }
+.motion-current, .practice-playback-note { font-size:14px; line-height:1.6; }
+.motion-stats strong { font-size:30px; }
+@media(max-width:760px){.coach-panel{padding:17px}.coach-form input{font-size:16px}.coach-messages{max-height:380px}.coach-readouts strong{font-size:26px}}

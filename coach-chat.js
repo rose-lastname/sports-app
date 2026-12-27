@@ -27,6 +27,14 @@ function coachData() {
     source: state.motionSource === 'fencing' ? '3D FencingAI' : 'local 2D' };
 }
 function coachContextUpdate() {
+  const practice = $('tab-practice').getAttribute('aria-selected') === 'true';
+  const frame = nearestMotionFrame(motionFrames(), video.currentTime || 0);
+  const valid = frame?.detected && !frame.interpolated;
+  $('coach-metric-a-label').textContent = practice ? 'SET PROGRESS' : 'ELBOW';
+  $('coach-metric-b-label').textContent = practice ? 'COMPLETED SCORE' : 'WRIST SPEED';
+  $('coach-metric-a').textContent = practice ? `${typeof practiceReps === 'undefined' ? 0 : practiceReps.length} / 5` : valid && Number.isFinite(frame.elbow) ? `${frame.elbow.toFixed(1)}°` : '—';
+  $('coach-metric-b').textContent = practice ? (typeof practiceScore !== 'undefined' && Number.isFinite(practiceScore) ? practiceScore.toFixed(3) : '—') : valid && Number.isFinite(frame.speed) ? `${frame.speed.toFixed(1)} ${state.motionSource === 'fencing' ? 'm/s' : 'torso/s'}` : '—';
+
   if (!state.file) { coachContextLabel.textContent = 'No trial loaded'; return; }
   const trial = activeTrial(), frames = motionFrames();
   const title = trial?.source?.title || trial?.file?.name || state.file.name;
@@ -123,3 +131,8 @@ document.querySelector('.coach-prompts').addEventListener('click', event => { co
 for (const name of ['timeupdate', 'seeked', 'loadedmetadata']) video.addEventListener(name, coachContextUpdate);
 for (const name of ['throwlab:trials-changed', 'throwlab:video-removed']) document.addEventListener(name, coachContextUpdate);
 coachContextUpdate();
+
+$('coach-open-analysis').addEventListener('click',()=>{activateWorkspaceTab('motion');$('motion-panel').scrollIntoView({behavior:'smooth',block:'start'});});
+document.addEventListener('throwlab:tab-changed',coachContextUpdate);
+new MutationObserver(coachContextUpdate).observe($('practice-count'),{childList:true,subtree:true});
+new MutationObserver(coachContextUpdate).observe($('practice-result'),{childList:true,subtree:true});
