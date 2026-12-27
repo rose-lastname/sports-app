@@ -335,3 +335,7 @@ button:disabled { opacity: .45; }
 .motion-current, .practice-playback-note { font-size:14px; line-height:1.6; }
 .motion-stats strong { font-size:30px; }
 @media(max-width:760px){.coach-panel{padding:17px}.coach-form input{font-size:16px}.coach-messages{max-height:380px}.coach-readouts strong{font-size:26px}}
+/* Camera and mannequin are both visible during practice and replay. */
+.practice-stage { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.practice-camera { position: relative; width: auto; height: auto; opacity: 1; overflow: hidden; pointer-events: auto; }
+@media(max-width:760px){.practice-stage{grid-template-columns:minmax(0,1fr)}.practice-mannequin{grid-row:1}.practice-camera{grid-row:2}}
