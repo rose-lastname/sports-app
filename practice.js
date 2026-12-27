@@ -1,0 +1,247 @@
+// Five-rep shadow-throw practice using MediaPipe's monocular world landmarks.
+const practiceVideo = $('practice-video');
+const practiceCanvas = $('practice-canvas');
+const practiceCtx = practiceCanvas.getContext('2d');
+const replayCanvas = $('practice-replay-canvas');
+const replayCtx = replayCanvas.getContext('2d');
+const practiceBones = [[11,12],[11,13],[13,15],[15,19],[12,14],[14,16],[16,20],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
+let practiceGeneration = 0, practiceStream = null, practiceFrameId = null, practiceRecorder = null;
+let practiceChunks = [], practiceBlob = null, practiceUrl = null, practiceStartTime = 0;
+let practiceSamples = [], practiceReps = [], practiceCritiques = [], practicePose = null;
+let practiceScore = null;
+let practiceStage = 'waiting', practiceDraft = null, practiceLastAt = 0, practiceLastWrist = null;
+let practiceLastRepAt = -Infinity, practiceLastAnalyzeAt = -Infinity, practiceFinishing = false;
+const practiceColor = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const practiceClamp = (value, low, high) => Math.max(low, Math.min(high, value));
+function practiceAngle(a, b, c) {
+  if (![a,b,c].every(point => point && [point.x,point.y,point.z].every(Number.isFinite))) return null;
+  const u = [a.x-b.x,a.y-b.y,a.z-b.z], v = [c.x-b.x,c.y-b.y,c.z-b.z];
+  const divisor = Math.hypot(...u) * Math.hypot(...v);
+  return divisor ? Math.acos(practiceClamp((u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/divisor,-1,1))*180/Math.PI : null;
+}
+function practiceMetrics(world, image, seconds) {
+  const right = $('hand-select').value === 'right';
+  const [s,e,w,h] = right ? [12,14,16,24] : [11,13,15,23];
+  const indices = [s,e,w,h,11,12,23,24];
+  const visibility = indices.map(index => image[index]?.visibility ?? 0);
+  const confidence = visibility.reduce((a,b) => a+b,0) / visibility.length;
+  if (visibility.slice(0,3).some(value => value < .55)) return { angle: null, tilt: null, speed: null, confidence };
+  const angle = practiceAngle(world[s],world[e],world[w]);
+  const torso = Math.hypot(world[s].x-world[h].x,world[s].y-world[h].y,world[s].z-world[h].z);
+  const tilt = torso ? Math.acos(practiceClamp((world[h].y-world[s].y)/torso,-1,1))*180/Math.PI : null;
+  const relative = { x: world[w].x-world[s].x, y: world[w].y-world[s].y, z: world[w].z-world[s].z };
+  const dt = seconds - practiceLastAt;
+  const speed = practiceLastWrist && dt > .02 && dt < .3 && torso > .05 ? Math.hypot(relative.x-practiceLastWrist.x,relative.y-practiceLastWrist.y,relative.z-practiceLastWrist.z)/torso/dt : null;
+  practiceLastWrist = relative; practiceLastAt = seconds;
+  return { angle, tilt, speed, confidence };
+}
+function practiceDrawMannequin(world) {
+  const ctx = practiceCtx, w = practiceCanvas.width, h = practiceCanvas.height;
+  ctx.clearRect(0,0,w,h); ctx.fillStyle = practiceColor('--shell'); ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle = practiceColor('--line'); ctx.lineWidth = 1;
+  for (let i=-3;i<=3;i++) { ctx.beginPath(); ctx.moveTo(w/2+i*65,h*.78); ctx.lineTo(w/2+i*110,h); ctx.stroke(); }
+  for (let i=0;i<4;i++) { const y=h*.78+i*i*13; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+  if (!world?.[23] || !world?.[24]) { ctx.fillStyle=practiceColor('--muted'); ctx.font='16px DM Sans, sans-serif'; ctx.fillText('Pose appears when the full body is visible',35,h/2); return; }
+  const root = { x:(world[23].x+world[24].x)/2,y:(world[23].y+world[24].y)/2,z:(world[23].z+world[24].z)/2 };
+  const degrees = Number($('practice-view').value) || 0, yaw = degrees*Math.PI/180;
+  const project = index => {
+    const p=world[index]; if (!p) return null;
+    const x=p.x-root.x,z=p.z-root.z, rx=x*Math.cos(yaw)-z*Math.sin(yaw), rz=x*Math.sin(yaw)+z*Math.cos(yaw);
+    const perspective=2.5/(2.5+rz);
+    return {x:w/2+rx*290*perspective,y:h*.58+(p.y-root.y)*290*perspective,z:rz};
+  };
+  const segments=practiceBones.map(([a,b])=>({a:project(a),b:project(b),depth:(project(a)?.z+project(b)?.z)/2,arm:[13,14,15,16].includes(a)||[13,14,15,16].includes(b)})).filter(segment=>segment.a&&segment.b).sort((a,b)=>b.depth-a.depth);
+  for (const item of segments) {
+    ctx.lineCap='round'; ctx.lineWidth=item.arm?18:24; ctx.strokeStyle=practiceColor('--deep');
+    ctx.beginPath();ctx.moveTo(item.a.x,item.a.y);ctx.lineTo(item.b.x,item.b.y);ctx.stroke();
+    ctx.lineWidth=item.arm?12:16;ctx.strokeStyle=item.arm?practiceColor('--red'):practiceColor('--cream');
+    ctx.beginPath();ctx.moveTo(item.a.x,item.a.y);ctx.lineTo(item.b.x,item.b.y);ctx.stroke();
+  }
+  const joints=[0,11,12,13,14,15,16,19,20,23,24,25,26,27,28,31,32].map(index=>({index,p:project(index)})).filter(item=>item.p).sort((a,b)=>b.p.z-a.p.z);
+  for (const {index,p} of joints) {
+    const radius=index===0?16:[23,24,11,12].includes(index)?10:7;
+    ctx.fillStyle=practiceColor('--deep');ctx.beginPath();ctx.arc(p.x,p.y,radius+2,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=[13,14,15,16].includes(index)?practiceColor('--red'):practiceColor('--cream');ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fill();
+  }
+}
+function practiceDrawArrow(ctx, from, to) {
+  const angle=Math.atan2(to.y-from.y,to.x-from.x), size=12;
+  ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(to.x,to.y);ctx.lineTo(to.x-size*Math.cos(angle-.55),to.y-size*Math.sin(angle-.55));ctx.moveTo(to.x,to.y);ctx.lineTo(to.x-size*Math.cos(angle+.55),to.y-size*Math.sin(angle+.55));ctx.stroke();
+}
+function practiceReplayUpdate() {
+  if (!practiceBlob || !practiceVideo.videoWidth) return;
+  const seconds=practiceVideo.currentTime||0, closest=practiceSamples.reduce((best,item)=>!best||Math.abs(item.time-seconds)<Math.abs(best.time-seconds)?item:best,null);
+  practiceDrawMannequin(closest?.world||null);
+  const w=replayCanvas.width,h=replayCanvas.height;
+  replayCtx.clearRect(0,0,w,h);
+  const critique=practiceCritiques.find(item=>Math.abs(item.time-seconds)<.8);
+  $('practice-playback-note').textContent=critique ? `${timecode(critique.time)} · ${critique.message}` : 'Replay the set. Circles and arrows appear near measured review moments.';
+  if (critique && closest?.image) {
+    const videoRatio=practiceVideo.videoWidth/practiceVideo.videoHeight, canvasRatio=w/h;
+    const drawW=videoRatio>canvasRatio?w:h*videoRatio, drawH=videoRatio>canvasRatio?w/videoRatio:h;
+    const left=(w-drawW)/2,top=(h-drawH)/2;
+    const joint=closest.image[critique.joint];
+    if (joint && (joint.visibility??0)>.4) {
+      const p={x:left+joint.x*drawW,y:top+joint.y*drawH};
+      replayCtx.strokeStyle=practiceColor('--red');replayCtx.lineWidth=5;
+      replayCtx.beginPath();replayCtx.arc(p.x,p.y,27,0,Math.PI*2);replayCtx.stroke();
+      practiceDrawArrow(replayCtx,{x:p.x+70,y:p.y-65},{x:p.x+20,y:p.y-20});
+    }
+  }
+  const fraction=practiceVideo.duration?seconds/practiceVideo.duration:0;
+  $('practice-replay-timeline').value=Math.round(fraction*1000);
+  $('practice-replay-time').textContent=timecode(seconds);
+  $('practice-replay-play').textContent=practiceVideo.paused?'Play replay':'Pause replay';
+}
+function practiceHandleFrame(result, now) {
+  const image=result.landmarks?.[0],world=result.worldLandmarks?.[0],seconds=(now-practiceStartTime)/1000;
+  if (!image || !world) { practicePose=null; practiceDrawMannequin(null); $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
+  practicePose=world;
+  if (practiceSamples.length<2400) practiceSamples.push({time:seconds,image:image.map(p=>p?{x:p.x,y:p.y,visibility:p.visibility}:null),world:world.map(p=>p?{x:p.x,y:p.y,z:p.z}:null)});
+  practiceDrawMannequin(world);
+  const m=practiceMetrics(world,image,seconds);
+  if (!Number.isFinite(m.angle) || m.confidence<.55) { $('practice-status').textContent=`${practiceReps.length} / 5 reps · throwing arm unclear`; return; }
+  if (practiceStage==='waiting' && m.angle<105 && seconds-practiceLastRepAt>1.0) {
+    practiceStage='loaded'; practiceDraft={started:seconds,minAngle:m.angle,maxAngle:m.angle,minTilt:m.tilt,maxTilt:m.tilt,confidenceSum:m.confidence,n:1,peakSpeed:m.speed||0};
+  } else if (practiceStage==='loaded') {
+    const rep=practiceDraft;
+    rep.minAngle=Math.min(rep.minAngle,m.angle);rep.maxAngle=Math.max(rep.maxAngle,m.angle);
+    if (Number.isFinite(m.tilt)) { rep.minTilt=Math.min(rep.minTilt,m.tilt);rep.maxTilt=Math.max(rep.maxTilt,m.tilt); }
+    rep.confidenceSum+=m.confidence;rep.n++;rep.peakSpeed=Math.max(rep.peakSpeed,m.speed||0);
+    if (seconds-rep.started>4) { practiceStage='waiting';practiceDraft=null; }
+    else if (m.angle>145 && rep.maxAngle-rep.minAngle>=40 && rep.peakSpeed>.35) {
+      practiceReps.push({...rep,time:seconds,excursion:rep.maxAngle-rep.minAngle,tiltRange:rep.maxTilt-rep.minTilt,confidence:rep.confidenceSum/rep.n});
+      practiceLastRepAt=seconds; practiceStage='waiting';practiceDraft=null;
+      $('practice-count').innerHTML=`${practiceReps.length} / 5 <small>REPS</small>`;
+      if (practiceReps.length>=5) { practiceFinish(true); return; }
+    }
+  }
+  $('practice-status').textContent=`${practiceReps.length} / 5 reps · elbow ${m.angle.toFixed(0)}° · ${practiceStage==='loaded'?'extend through the motion':'bend to prepare'}`;
+}
+function practiceBuildCritiques() {
+  const armJoint=$('hand-select').value==='right'?14:13;
+  practiceCritiques=[];
+  for (const [index,rep] of practiceReps.entries()) {
+    if (rep.confidence<.75) practiceCritiques.push({time:rep.time,joint:armJoint,message:`Rep ${index+1}: elbow visibility was inconsistent. Move farther from the camera and keep the whole arm in view. This helps the tracker measure the motion.`});
+    else if (rep.excursion<60) practiceCritiques.push({time:rep.time,joint:armJoint,message:`Rep ${index+1}: visible elbow excursion was ${rep.excursion.toFixed(1)}°. Review the arm path and try a smooth, comfortable extension. Camera view can hide some motion.`});
+    else if (rep.tiltRange>22) practiceCritiques.push({time:rep.time,joint:24,message:`Rep ${index+1}: estimated torso lean changed ${rep.tiltRange.toFixed(1)}°. Check whether you can finish balanced rather than falling away.`});
+  }
+  return practiceCritiques;
+}
+function practiceSummary() {
+  const scores=practiceReps.map(rep=>{
+    const range=practiceClamp((rep.excursion-35)/45,0,1);
+    const balance=practiceClamp(1-Math.max(0,rep.tiltRange-10)/35,0,1);
+    return 100*(.45*range+.35*balance+.20*rep.confidence);
+  });
+  const score=scores.reduce((a,b)=>a+b,0)/scores.length;
+  practiceScore=score;
+  practiceBuildCritiques();
+  const result=$('practice-result');result.replaceChildren();
+  const h=document.createElement('h3');h.textContent=`Set complete · ${score.toFixed(3)} / 100`;result.append(h);
+  const lead=document.createElement('p');lead.textContent=practiceCritiques.length?`${practiceCritiques.length} moment${practiceCritiques.length===1?'':'s'} to review in the replay.`:'All five counted reps met the drill’s visible range and balance checks. Review them yourself too.';result.append(lead);
+  const list=document.createElement('div');list.className='practice-critique-list';
+  for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.addEventListener('click',()=>{if(practiceBlob){practiceVideo.currentTime=critique.time;practiceVideo.pause();practiceReplayUpdate();}});list.append(button); }
+  result.append(list);
+  const first=practiceCritiques[0];
+  const reaction=score>=85?'Great job on this set.':score>=65?'Solid set; there is one area to sharpen.':'Good effort. Let’s clean up the next set.';
+  if (typeof coachMessage==='function') coachMessage('assistant',{
+    what:`${reaction} Drill score ${score.toFixed(3)} / 100 across five counted reps.`,
+    where:first?`${timecode(first.time)} · ${first.message}`:'No specific review moment passed the current flags.',
+    why:'This score combines elbow movement range, estimated torso lean consistency, and joint visibility. It is not a validated form grade.',
+    how:first?.message.includes('visibility')?'Move the camera back, keep the full arm visible, and repeat the set.':first?.message.includes('torso')?'Try a balanced finish, then repeat the same five-rep set.':'Try smooth, comfortable shadow throws and compare the next set.',
+    resources:first?.message.includes('torso')?COACH_RESOURCES.balance:COACH_RESOURCES.arm
+  });
+  for (const critique of practiceCritiques) {
+    const visibility=critique.message.includes('visibility'), torso=critique.message.includes('torso');
+    coachMessage('assistant',{
+      what:visibility?'Tracking needs a clearer elbow view.':torso?'Review the finish balance.':'Review elbow extension.',
+      where:`${timecode(critique.time)} · ${critique.message}`,
+      why:visibility?'Low visibility makes joint measurements unreliable.':torso?'The estimated torso angle changed across this rep; that can reflect body motion or camera perspective.':'The visible elbow opened through a smaller range in this rep; a single angle cannot define ideal form.',
+      how:visibility?'Keep the entire throwing arm visible and use steadier light.':torso?'Rewatch the stride and finish slowly, then try to finish under control.':'Rewatch at half speed and try a smooth, comfortable arm path.',
+      resources:torso?COACH_RESOURCES.balance:COACH_RESOURCES.arm,
+      practiceTime:critique.time
+    });
+  }
+}
+async function practiceFinish(completed=false) {
+  if (practiceFinishing) return;
+  practiceFinishing=true;const generation=++practiceGeneration;
+  if (practiceFrameId!=null) { practiceVideo.cancelVideoFrameCallback?.(practiceFrameId);practiceFrameId=null; }
+  const recording=practiceRecorder;
+  if (recording && recording.state!=='inactive') await new Promise(resolve=>{recording.addEventListener('stop',resolve,{once:true});recording.stop();});
+  if (practiceStream) { practiceStream.getTracks().forEach(track=>track.stop());practiceStream=null; }
+  practiceVideo.srcObject=null;
+  if (practiceChunks.length) {
+    practiceBlob=new Blob(practiceChunks,{type:recording?.mimeType||practiceChunks[0].type||'video/webm'});
+    practiceUrl=URL.createObjectURL(practiceBlob);
+    practiceVideo.autoplay=false;practiceVideo.src=practiceUrl;practiceVideo.load();practiceVideo.pause();$('practice-replay-controls').hidden=false;$('practice-camera-label').textContent='SET REPLAY';
+  }
+  practiceRecorder=null;
+  if (poseLandmarker) try { await setPoseMode('IMAGE'); } catch (_) { /* Next analysis retries. */ }
+  if (generation!==practiceGeneration) return;
+  analysisBusy=false;renderPhases();$('practice-start').disabled=false;$('practice-stop').disabled=true;
+  if (completed && practiceReps.length===5) { practiceSummary();$('practice-status').textContent='Five reps counted. Play the replay to see annotated review moments.'; }
+  else $('practice-status').textContent=`Set stopped at ${practiceReps.length} / 5. No grade was issued.`;
+  practiceFinishing=false;practiceReplayUpdate();
+}
+async function practiceStart() {
+  if (analysisBusy || practiceStream || practiceFinishing) { notify('Finish the current recording or analysis first.'); return; }
+  const generation=++practiceGeneration;
+  if (practiceUrl) { URL.revokeObjectURL(practiceUrl);practiceUrl=null; }
+  practiceBlob=null;practiceChunks=[];practiceSamples=[];practiceReps=[];practiceCritiques=[];practicePose=null;practiceScore=null;practiceStage='waiting';practiceDraft=null;practiceLastWrist=null;practiceLastRepAt=-Infinity;practiceLastAt=0;practiceLastAnalyzeAt=-Infinity;
+  $('practice-result').innerHTML='<p>The set summary appears after five counted reps.</p>';
+  $('practice-count').innerHTML='0 / 5 <small>REPS</small>';
+  $('practice-replay-controls').hidden=true;$('practice-camera-label').textContent='LIVE CAMERA';
+  $('practice-start').disabled=true;$('practice-status').textContent='Requesting camera access…';
+  analysisBusy=true;renderPhases();
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !practiceVideo.requestVideoFrameCallback) throw new Error('This browser needs camera access and video frame callbacks.');
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:720}},audio:false});
+    if (generation!==practiceGeneration) {stream.getTracks().forEach(track=>track.stop());return;}
+    practiceStream=stream;practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
+    const model=await setPoseMode('VIDEO');
+    if (generation!==practiceGeneration) return;
+    if (window.MediaRecorder) {
+      try {practiceRecorder=new MediaRecorder(stream);practiceRecorder.addEventListener('dataavailable',event=>{if(event.data.size)practiceChunks.push(event.data);});practiceRecorder.start(500);} catch (_) {practiceRecorder=null;}
+    }
+    practiceStartTime=performance.now();
+    $('practice-stop').disabled=false;
+    $('practice-status').textContent=practiceRecorder?'0 / 5 reps · bend elbow to prepare':'0 / 5 reps · replay recording unavailable in this browser';
+    const onFrame=now=>{
+      practiceFrameId=null;
+      if(generation!==practiceGeneration||!practiceStream)return;
+      if(now-practiceLastAnalyzeAt>=70&&practiceVideo.readyState>=2){
+        practiceLastAnalyzeAt=now;
+        try {poseTimestampMs=Math.max(poseTimestampMs+1,Math.round(now));practiceHandleFrame(model.detectForVideo(practiceVideo,poseTimestampMs),now);}
+        catch (_){$('practice-status').textContent='Pose tracking paused. Stop the set and try again.';}
+      }
+      if(generation===practiceGeneration&&practiceStream)practiceFrameId=practiceVideo.requestVideoFrameCallback(onFrame);
+    };
+    practiceFrameId=practiceVideo.requestVideoFrameCallback(onFrame);
+  } catch(error) {
+    if(generation!==practiceGeneration)return;
+    $('practice-status').textContent=error.name==='NotAllowedError'?'Camera permission was denied. Allow camera access and retry.':`${error.message} Use HTTPS or localhost for camera access.`;
+    await practiceFinish(false);
+  }
+}
+$('practice-start').addEventListener('click',practiceStart);
+$('practice-stop').addEventListener('click',()=>practiceFinish(false));
+$('practice-view').addEventListener('change',()=>practiceDrawMannequin(practicePose));
+$('practice-replay-play').addEventListener('click',()=>practiceVideo.paused?practiceVideo.play():practiceVideo.pause());
+$('practice-replay-timeline').addEventListener('input',event=>{if(practiceVideo.duration)practiceVideo.currentTime=Number(event.target.value)/1000*practiceVideo.duration;});
+practiceVideo.addEventListener('timeupdate',practiceReplayUpdate);
+practiceVideo.addEventListener('seeked',practiceReplayUpdate);
+practiceVideo.addEventListener('play',practiceReplayUpdate);
+practiceVideo.addEventListener('pause',practiceReplayUpdate);
+$('practice-save-video').addEventListener('click',()=>{
+  if(!practiceBlob)return;
+  const extension=practiceBlob.type.includes('mp4')?'mp4':'webm';
+  const file=new File([practiceBlob],`throwlab-practice-${new Date().toISOString().replace(/[:.]/g,'-')}.${extension}`,{type:practiceBlob.type});
+  pendingSource={title:'Practice set',id:'practice-set'};
+  loadVideo(file);
+  notify('Practice replay saved as a new trial.');
+});
+document.addEventListener('throwlab:tab-changed',event=>{if(event.detail.name!=='practice'&&practiceStream)practiceFinish(false);});
+practiceDrawMannequin(null);

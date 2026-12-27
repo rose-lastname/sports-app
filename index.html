@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#071b22" />
     <title>ThrowLab — Football form review</title>
     <link rel="stylesheet" href="./styles.css?v=20261227-workspace" />
-    <link rel="stylesheet" href="./polish.css?v=20261227-cuelab2" />
+    <link rel="stylesheet" href="./polish.css?v=20261227-practice" />
   </head>
   <body>
     <div class="app-shell">
@@ -20,6 +20,7 @@
           <a class="nav-item" href="#phase-panel"><span>◷</span> Throw phases</a>
           <a class="nav-item" href="#motion-panel"><span>⌁</span> Full video analysis</a>
           <a class="nav-item" href="#cue-panel">Cue Lab</a>
+            <a class="nav-item" href="#practice-panel">Practice</a>
           <a class="nav-item" href="#fencing-panel"><span>⌁</span> FencingAI 3D</a>
           <a class="nav-item" href="#notes-panel"><span>☷</span> Coaching notes</a>
         </nav>
@@ -43,6 +44,7 @@
             <button id="tab-review" type="button" role="tab" aria-selected="true" aria-controls="review-panel" tabindex="0" data-tab="review">Review tools</button>
             <button id="tab-motion" type="button" role="tab" aria-selected="false" aria-controls="motion-panel" tabindex="-1" data-tab="motion">Motion &amp; coaching</button>
             <button id="tab-cue" type="button" role="tab" aria-selected="false" aria-controls="cue-panel" tabindex="-1" data-tab="cue">Cue Lab</button>
+            <button id="tab-practice" type="button" role="tab" aria-selected="false" aria-controls="practice-panel" tabindex="-1" data-tab="practice">Practice</button>
             <button id="tab-fencing" type="button" role="tab" aria-selected="false" aria-controls="fencing-panel" tabindex="-1" data-tab="fencing">FencingAI 3D</button>
             <button id="tab-videos" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1" data-tab="videos">Videos</button>
             <button id="tab-examples" type="button" role="tab" aria-selected="false" aria-controls="examples-panel" tabindex="-1" data-tab="examples">Examples</button>
@@ -79,6 +81,27 @@
               <details id="session-drawer" class="session-drawer"><summary>Session inspector <span>Trial · camera · reference · export</span></summary><div class="session-grid"><label>TRIAL<select id="trial-select" aria-label="Select throw trial"><option value="">No video loaded</option></select></label><label>CAMERA ANGLE<select id="inspector-angle-select" aria-label="Camera angle"><option value="side">Side view</option><option value="front">Front view</option><option value="rear">Rear view</option></select></label><label>FRAME RATE<input id="frame-rate-input" type="number" min="12" max="240" step="1" value="30" aria-label="Video frame rate for stepping" /></label><label class="reference-toggle"><input id="reference-overlay-toggle" type="checkbox" disabled /> Reference ghost</label></div><div class="session-actions"><button id="export-csv-btn" type="button">↓ CSV</button><button id="export-json-quick-btn" type="button">↓ JSON</button><button id="snapshot-btn" type="button">▣ Snapshot</button></div><p>Trials are saved in this browser; use the selector to revisit one. Frame rate controls step size. Align camera views before using the reference ghost.</p></details>
             </section>
 
+          <section id="practice-panel" class="panel practice-panel" role="tabpanel" aria-labelledby="tab-practice" tabindex="0" hidden>
+            <div class="practice-head"><div><div class="eyebrow">LIVE DRILL</div><h2>Practice</h2><p>Five shadow throws. See your estimated 3D pose move while the camera counts clear reps.</p></div><div id="practice-count" class="practice-count" aria-live="polite">0 / 5 <small>REPS</small></div></div>
+            <div class="practice-actions"><button id="practice-start" class="button button-primary" type="button">Start five-rep set</button><button id="practice-stop" class="button button-outline" type="button" disabled>Stop set</button><label for="practice-view">MANNEQUIN VIEW<select id="practice-view" aria-label="Rotate mannequin"><option value="0">Front</option><option value="45">Three-quarter</option><option value="90">Side</option><option value="180">Back</option></select></label></div>
+            <div class="practice-stage"><div class="practice-camera"><video id="practice-video" autoplay muted playsinline aria-label="Live camera and drill replay"></video><canvas id="practice-replay-canvas" width="640" height="450" aria-label="Replay annotations at review moments"></canvas><span id="practice-camera-label">LIVE CAMERA</span></div><div class="practice-mannequin"><canvas id="practice-canvas" width="640" height="450" role="img" aria-label="Estimated 3D joint mannequin from live camera"></canvas><span>ESTIMATED 3D POSE</span></div></div>
+            <div id="practice-replay-controls" class="practice-replay-controls" hidden><button id="practice-replay-play" type="button">Play replay</button><label for="practice-replay-timeline">REPLAY<input id="practice-replay-timeline" type="range" min="0" max="1000" value="0" aria-label="Practice replay timeline" /></label><span id="practice-replay-time">00:00.00</span><button id="practice-save-video" type="button">Save to video library</button></div>
+            <div id="practice-status" class="practice-status" role="status" aria-live="polite">Start a set and place your full body in frame. Bend the throwing elbow, then extend through each shadow throw.</div>
+            <div id="practice-playback-note" class="practice-playback-note" aria-live="polite">Critiques will follow the replay after the set.</div>
+            <div id="practice-result" class="practice-result" aria-live="polite"><p>The set summary appears after five counted reps.</p></div>
+            <p class="practice-footnote">The local model estimates 3D joint positions from one camera. Rep count uses visible elbow bend and extension; misses and false counts are possible. The score describes this drill’s measured range, balance, and visibility. Three decimals are display formatting, not validated precision or a medical/form verdict. Stop if a movement hurts.</p>
+          </section>
+
+            <aside id="coach-panel" class="coach-panel" aria-label="AI coach chat">
+              <div class="coach-head"><div><span class="eyebrow">MEASUREMENT GUIDE</span><h2>AI coach</h2></div><span class="coach-mode">LOCAL</span></div>
+              <p class="coach-intro">Ask about a throw, a metric, or a completed practice set. Answers use the current frame and measured data.</p>
+              <div id="coach-context" class="coach-context">No trial loaded</div>
+              <div id="coach-messages" class="coach-messages" role="log" aria-label="Coach conversation" aria-live="polite" aria-relevant="additions"><div class="coach-message coach-message-assistant"><span>Coach</span><p>Load a throw, then ask me what a measurement means or which moment to review.</p></div></div>
+              <div class="coach-prompts" aria-label="Suggested questions"><button type="button" data-coach-question="What should I review next?">What should I review?</button><button type="button" data-coach-question="Explain my elbow angle">Elbow angle</button><button type="button" data-coach-question="Recommend a video and exercise">Videos &amp; exercises</button><button type="button" data-coach-question="How does Cue Lab work?">Cue Lab</button></div>
+              <form id="coach-form" class="coach-form"><label for="coach-input">ASK ABOUT THIS THROW</label><div><input id="coach-input" type="text" maxlength="500" autocomplete="off" placeholder="Ask about a frame or metric" /><button type="submit">Ask</button></div></form>
+              <p class="coach-footnote">Uses measured pose, manual event marks, and saved trials. No cloud chat model or form diagnosis.</p>
+            </aside>
+
             <aside id="review-panel" class="review-column" role="tabpanel" aria-labelledby="tab-review" tabindex="0">
               <section class="panel setup-panel"><div class="panel-heading"><div><span class="section-number">02</span><h2>Review setup</h2></div></div><label class="field-label" for="angle-select">CAMERA ANGLE</label><select id="angle-select"><option value="side">Side view</option><option value="front">Front view</option><option value="rear">Rear view</option></select><p class="field-help">A side view works best for arm path and stride. Front and rear views help with alignment.</p><label class="field-label" for="thrower-name">THROWER <span class="optional">OPTIONAL</span></label><input id="thrower-name" type="text" placeholder="Name or jersey number" maxlength="60" /><label class="field-label handed-label" for="hand-select">THROWING HAND</label><select id="hand-select"><option value="right">Right</option><option value="left">Left</option></select><div class="privacy-line"><span>◈</span> Video analysis runs in your browser with the bundled pose model.</div></section>
               <section class="panel metrics-panel"><div class="panel-heading"><div><span class="section-number">03</span><h2>Frame analysis</h2></div></div><div id="metrics-content" class="metrics-content"><p>Pause on a loaded clip and select <strong>Analyze frame</strong> to detect body landmarks and measure the throwing elbow.</p></div><div class="reference-area"><button id="save-reference-btn" type="button" class="phase-mark" disabled>Save as reference frame</button><div id="reference-summary" class="reference-summary">No reference saved yet. Analyze a pro clip, save its frame, then record yours.</div></div></section>
@@ -111,11 +134,13 @@
     </div>
     <div id="record-modal" class="record-modal hidden" role="dialog" aria-modal="true" aria-labelledby="record-title"><div class="record-dialog"><div class="record-header"><div><div class="eyebrow">CAMERA CAPTURE</div><h2 id="record-title">Record your throw</h2></div><button id="close-record-btn" class="modal-close" type="button" aria-label="Close recorder">×</button></div><div class="camera-stage"><video id="camera-preview" autoplay muted playsinline></video><canvas id="live-pose-canvas" aria-label="Live joint overlay"></canvas><div id="live-elbow" class="live-elbow hidden">Elbow —</div></div><p id="live-pose-status" class="live-pose-status" role="status" aria-live="polite">Live joint tracking starts with the camera.</p><p id="record-status" class="record-status">Place the full body in frame. A side view makes the elbow easier to measure.</p><div class="record-actions"><button id="start-record-btn" class="button button-primary" type="button">● Start recording</button><button id="stop-record-btn" class="button button-outline" type="button" disabled>■ Stop & use video</button></div></div></div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=20261227-cuelab2"></script>
+    <script src="./app.js?v=20261227-practice"></script>
     <script src="./motion-analysis.js?v=20261227-workspace"></script>
     <script src="./fencingai.js?v=20261227-workspace"></script>
     <script src="./live-analysis.js?v=20261227-workspace"></script>
     <script src="./workspace-upgrade.js?v=20261227-cuelab2"></script>
     <script src="./cue-lab.js?v=20261227-cuelab3"></script>
+    <script src="./coach-chat.js?v=20261227-coach3"></script>
+    <script src="./practice.js?v=20261227-practice2"></script>
   </body>
 </html>

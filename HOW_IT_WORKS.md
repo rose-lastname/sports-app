@@ -29,6 +29,14 @@ Stride Foot Contact (SFC), Max External Rotation (MER), Ball Release, and Decele
 
 The coaching cues are simple review prompts. The prototype checks visible elbow opening, a rise in wrist speed, torso tilt range, and pose coverage. Its thresholds are not learned from professional throws or clinically validated. A favorable cue count is not a form grade.
 
+## Coach rail and practice set
+
+`coach-chat.js` is a local, rule-based guide. It reads the active trial, current playhead, nearest valid measured frame, pose coverage, manual event times, and review moments. Its answer separates **what**, **where**, **why**, and **how**. It can jump to a measured moment or carry one suggested cue into Cue Lab. Hardcoded resource links point to USA Football drill videos and ACE exercise instructions. Resources are categorized by arm path, balance, or footwork; they are general instruction, not evidence that a specific exercise will fix a throw. With poor tracking, the guide prioritizes filming quality instead of confidently grading motion. No chat text or video is sent to a language-model service.
+
+`practice.js` uses MediaPipe's **world landmarks** on live camera frames. These are a monocular estimate of 3D joint position, not a calibrated motion-capture rig. The mannequin rotates and projects those points with perspective into the canvas. A shadow-throw rep is counted only when the throwing elbow is visibly bent below 105°, then extends above 145° by at least 40°, with wrist movement and a short cooldown. The tracker samples around 14 frames per second. Occlusion, poor camera angle, and other arm movements can cause missed or false counts. The practice video is recorded locally with `MediaRecorder` when supported.
+
+After five counted reps, the drill score is the average of a fixed weighted rubric: 45% elbow excursion, 35% torso lean consistency, and 20% joint visibility. It is displayed to three decimals solely for repeatable comparison of this rubric. It is **not** a validated measure of throwing form, injury risk, or proximity to a perfect professional throw. Low elbow visibility, a small visible elbow excursion, or a large estimated torso lean change creates a timed critique. The replay reads saved pose samples nearest to its playhead and draws a circle and arrow at the relevant joint near each critique. The coach rail explains each critique after the set; it does not interrupt reps with qualitative judgments. Saving the replay to the video library creates a standard trial that can be scanned again and compared in Cue Lab.
+
 ## Cue Lab: test one coaching change
 
 Cue Lab uses the **saved trial records** from the local reviewer. The coach names one cue, assigns up to three throws before it and up to three after it, then records a target hit or miss and optionally a radar-measured ball speed for each throw. Those outcomes are entered by the coach; neither comes from pose estimation. Cue assignments and outcomes are stored in this browser's local storage. The video and pose frames stay in IndexedDB as described above.
@@ -60,4 +68,6 @@ FencingAI 3D can reduce some camera projection ambiguity, but its accuracy still
 | `fencingai.js` | Optional FencingAI API flow, 3D measurements, 2D projected overlay |
 | `workspace-upgrade.js` | Examples, saved trials, events, transport shortcuts, telemetry, CSV and snapshot |
 | `cue-lab.js` | Before/after cue assignments, coach-entered outcomes, quality gates, release-aligned comparison |
+| `coach-chat.js` | Local contextual coach answers, jump-to-moment actions, sourced drill/exercise links |
+| `practice.js` | Live estimated 3D mannequin, five-rep counter, drill score, annotated replay |
 | `server.js` | Local static host and optional FencingAI key-holding proxy |

@@ -33,7 +33,13 @@ button:disabled { opacity: .45; }
 .workspace-tabs button[aria-selected="true"] { background: transparent; color: var(--cream); border-color: var(--red); box-shadow: none; font-weight: 600; }
 
 /* The player is the one framed surface; supporting work sits on the page grid. */
-.workspace-grid { gap: 24px; }
+.workspace-grid { grid-template-areas: "video coach" "video review"; grid-template-columns: minmax(0,1.8fr) minmax(300px,.82fr); gap: 0 24px; }
+.workspace-grid.wide-video { grid-template-areas: "video coach"; grid-template-columns: minmax(0,1.8fr) minmax(300px,.82fr); }
+.workspace-grid .video-panel { grid-area: video; }
+.workspace-grid .practice-panel { grid-area: video; }
+.workspace-grid.practice-mode .video-panel { display: none; }
+.workspace-grid .review-column { grid-area: review; }
+.workspace-grid .coach-panel { grid-area: coach; }
 .panel { background: transparent; border: 0; border-radius: 0; overflow: visible; }
 .video-panel { border: 1px solid var(--line); background: var(--panel); overflow: hidden; border-radius: 6px; }
 .panel-heading { padding: 15px 17px; }
@@ -120,6 +126,38 @@ button:disabled { opacity: .45; }
 .source-tag { font-weight: 500; letter-spacing: .07em; }
 .video-insights span, .video-insights small { border: 0; border-radius: 3px; font-weight: 500; }
 
+/* The coach stays in the right rail while the video and analysis tabs change. */
+.coach-panel { min-width: 0; padding: 2px 0 18px 19px; border-left: 1px solid var(--line); }
+.coach-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.coach-head h2 { font: 500 18px/1.2 'Space Grotesk', sans-serif; letter-spacing: -.03em; margin: 5px 0 0; }
+.coach-mode { color: var(--muted); font-size: 10px; letter-spacing: .08em; }
+.coach-intro { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 13px 0 15px; }
+.coach-context { padding: 9px 0; border-block: 1px solid var(--line); color: var(--cream); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coach-messages { display: flex; flex-direction: column; gap: 15px; min-height: 180px; max-height: 300px; overflow-y: auto; overscroll-behavior: contain; padding: 16px 2px 15px 0; scrollbar-width: thin; }
+.coach-message { max-width: 100%; }
+.coach-message span { display: block; margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+.coach-message p { margin: 0; color: var(--cream); font-size: 12px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
+.coach-message p + p { margin-top: 6px; }
+.coach-message p b { font-weight: 600; color: var(--red); }
+.coach-resources { display: grid; gap: 5px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+.coach-resources a { color: var(--cream); font-size: 11px; line-height: 1.4; text-decoration: underline; text-underline-offset: 2px; }
+.coach-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.coach-actions button { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--cream); padding: 5px 8px; font-size: 11px; }
+.coach-actions button:hover { border-color: var(--cream); }
+.coach-message-user { align-self: flex-end; width: fit-content; max-width: 90%; padding: 8px 10px; border-radius: 5px; background: var(--panel-raised); }
+.coach-message-user span { color: var(--cream); }
+.coach-prompts { display: flex; flex-wrap: wrap; gap: 7px; padding: 12px 0; border-top: 1px solid var(--line); }
+.coach-prompts button { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; background: transparent; color: var(--cream); font-size: 11px; }
+.coach-prompts button:hover { background: var(--panel); }
+.coach-form { display: grid; gap: 7px; padding-top: 5px; }
+.coach-form label { color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .08em; }
+.coach-form > div { display: flex; gap: 7px; }
+.coach-form input { min-width: 0; flex: 1; min-height: 38px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--cream); font-size: 12px; }
+.coach-form input::placeholder { color: var(--muted); opacity: .75; }
+.coach-form button { flex: none; min-width: 46px; padding: 0 11px; border: 1px solid var(--cream); border-radius: 4px; background: var(--cream); color: var(--deep); font-size: 12px; font-weight: 600; }
+.coach-form button:hover { opacity: .88; }
+.coach-footnote { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+
 /* Cue Lab keeps one experiment visible rather than stacking another set of cards. */
 .cue-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 .cue-head h2 { margin: 6px 0 7px; }
@@ -159,11 +197,49 @@ button:disabled { opacity: .45; }
 #cue-chart { display: block; width: 100%; height: auto; max-height: 260px; border-top: 1px solid var(--line); }
 .cue-footnote { line-height: 1.6; margin-top: 13px; }
 
+/* Live drill keeps the camera and projected mannequin in one aligned frame. */
+.practice-panel { padding: 7px 0 32px; }
+.practice-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
+.practice-head h2 { font: 500 24px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.04em; margin: 6px 0 7px; }
+.practice-head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.practice-count { white-space: nowrap; font: 500 32px/1 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.practice-count small { font: 600 10px 'DM Sans', sans-serif; letter-spacing: .09em; color: var(--muted); }
+.practice-actions { display: flex; align-items: end; gap: 9px; flex-wrap: wrap; padding: 19px 0 15px; }
+.practice-actions label { display: grid; gap: 5px; margin-left: auto; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .08em; }
+.practice-actions select { min-height: 37px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--cream); padding: 0 9px; }
+.practice-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border: 1px solid var(--line); background: var(--line); }
+.practice-camera, .practice-mannequin { position: relative; min-width: 0; aspect-ratio: 16 / 11; background: var(--shell); }
+.practice-camera video, .practice-mannequin canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.practice-camera video { background: var(--shell); }
+.practice-camera #practice-replay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.practice-camera > span, .practice-mannequin > span { position: absolute; left: 12px; bottom: 10px; padding: 4px 6px; background: var(--deep); color: var(--cream); font-size: 10px; font-weight: 600; letter-spacing: .08em; }
+.practice-replay-controls { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.practice-replay-controls button { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--cream); padding: 7px 9px; font-size: 11px; }
+.practice-replay-controls button:hover { border-color: var(--cream); }
+.practice-replay-controls label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 140px; color: var(--muted); font-size: 10px; letter-spacing: .07em; }
+.practice-replay-controls input { width: 100%; accent-color: var(--red); }
+.practice-replay-controls > span { color: var(--cream); font-size: 11px; }
+.practice-status, .practice-playback-note { padding: 11px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.practice-playback-note { color: var(--cream); }
+.practice-result { padding: 15px 0 3px; }
+.practice-result h3 { margin: 0 0 7px; font: 500 18px 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; }
+.practice-result p, .practice-footnote { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.practice-critique-list { display: grid; gap: 0; margin-top: 11px; }
+.practice-critique-list button { border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--cream); padding: 9px 0; text-align: left; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.practice-critique-list button:hover { color: var(--red); }
+.practice-footnote { max-width: 95ch; margin-top: 21px; }
+
 @media (max-width: 1180px) {
   .cue-results { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .cue-result:nth-child(3) { border-right: 0; }
   .cue-result:nth-child(n+4) { border-top: 1px solid var(--line); }
   .cue-guard { grid-column: span 1; }
+}
+@media (max-width: 1150px) {
+  .workspace-grid, .workspace-grid.wide-video { grid-template-areas: "video" "coach" "review"; grid-template-columns: minmax(0,1fr); gap: 18px; }
+  .workspace-grid.wide-video { grid-template-areas: "video" "coach"; }
+  .coach-panel { padding: 18px 0; border-left: 0; border-top: 1px solid var(--line); }
+  .coach-messages { min-height: 120px; max-height: 230px; }
 }
 @media (max-width: 760px) {
   .page-content { padding: 24px 18px 28px; }
@@ -202,6 +278,9 @@ button:disabled { opacity: .45; }
   .cue-result:nth-child(2n) { border-right: 0; }
   .cue-result:nth-child(-n+2) { border-top: 0; }
   .cue-guard { grid-column: 1 / -1; }
+  .practice-stage { grid-template-columns: 1fr; }
+  .practice-camera, .practice-mannequin { aspect-ratio: 16 / 10; }
+  .practice-actions label { margin-left: 0; }
 }
 @media (max-width: 470px) {
   .page-content { padding: 19px 12px 24px; }

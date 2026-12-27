@@ -37,7 +37,7 @@ const ctx = canvas.getContext('2d');
 const poseCanvas = $('pose-canvas');
 const poseCtx = poseCanvas.getContext('2d');
 const state = { file: null, objectUrl: null, phases: {}, phaseResults: {}, ratings: {}, points: [], measuring: false, grid: false, source: null, pose: null, reference: null };
-const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', cue: 'cue-panel', fencing: 'fencing-panel', videos: 'source-panel', examples: 'examples-panel', notes: 'notes-panel' };
+const WORKSPACE_TABS = { review: 'review-panel', motion: 'motion-panel', cue: 'cue-panel', practice: 'practice-panel', fencing: 'fencing-panel', videos: 'source-panel', examples: 'examples-panel', notes: 'notes-panel' };
 let pendingSource = null;
 const storageKey = 'throwlab-review-v1';
 let toastTimer;
@@ -65,6 +65,7 @@ function activateWorkspaceTab(name, focusTab = false) {
     $(`tab-${tab}`).tabIndex = selected ? 0 : -1;
   }
   $('workspace-grid').classList.toggle('wide-video', name !== 'review');
+  $('workspace-grid').classList.toggle('practice-mode', name === 'practice');
   for (const link of document.querySelectorAll('.side-nav a')) {
     const target = link.getAttribute('href');
     const belongs = name === 'review' ? target === '#review' : `#${WORKSPACE_TABS[name]}` === target;

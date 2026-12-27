@@ -17,6 +17,8 @@ const mime = {
   'live-analysis.js': 'text/javascript; charset=utf-8',
   'workspace-upgrade.js': 'text/javascript; charset=utf-8',
   'cue-lab.js': 'text/javascript; charset=utf-8',
+  'coach-chat.js': 'text/javascript; charset=utf-8',
+  'practice.js': 'text/javascript; charset=utf-8',
   'vision_bundle.mjs': 'text/javascript; charset=utf-8',
   'wasm/vision_wasm_internal.js': 'text/javascript; charset=utf-8',
   'wasm/vision_wasm_internal.wasm': 'application/wasm',
