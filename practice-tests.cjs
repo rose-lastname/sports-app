@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const elements=new Map();
 const fake=()=>({textContent:'',innerHTML:'',value:'0',disabled:false,hidden:false,style:{},classList:{add(){},remove(){}},addEventListener(){},setAttribute(){},replaceChildren(){this.children=[]},append(...items){(this.children??=[]).push(...items)},getContext(){return ctx},getTracks(){return[]},pause(){},load(){},scrollIntoView(){}});
-const ctx={clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},fillText(){},ellipse(){},closePath(){}};
+const ctx={clearRect(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},arc(){},fillText(){},drawImage(){},ellipse(){},closePath(){}};
 const $=id=>{if(!elements.has(id))elements.set(id,fake());return elements.get(id)};
 $('practice-canvas').width=640;$('practice-canvas').height=450;$('practice-replay-canvas').width=640;$('practice-replay-canvas').height=450;$('hand-select').value='right';
 const messages=[];
@@ -119,14 +119,16 @@ const metric=vm.runInContext('fencingMetrics(newFrame,oldFrame,names)',scope);as
 scope.newFrame.interpolated=true;assert.equal(vm.runInContext('fencingMetrics(newFrame,oldFrame,names).speed',scope),null);
 // Live tracking must not depend on requestVideoFrameCallback or preview visibility.
 let nextAnimation=0;const animations=new Map();scope.requestAnimationFrame=fn=>{const id=++nextAnimation;animations.set(id,fn);return id};scope.cancelAnimationFrame=id=>animations.delete(id);
-let detections=0;scope.modelStub={detectForVideo(){detections++;return {landmarks:[Array.from({length:33},()=>({x:.5,y:.5,visibility:.95}))],worldLandmarks:[scope.pushupWorld]}}};
-$('practice-video').requestVideoFrameCallback=undefined;$('practice-video').readyState=4;$('practice-video').videoWidth=640;$('practice-video').currentTime=1;
+let detections=0;scope.modelStub={detectForVideo(input){assert.notEqual(input,$('practice-video'));assert.equal(input.width,640);detections++;return {landmarks:[Array.from({length:33},()=>({x:.5,y:.5,visibility:.95}))],worldLandmarks:[scope.pushupWorld]}}};
+$('practice-video').requestVideoFrameCallback=undefined;$('practice-video').readyState=4;$('practice-video').videoWidth=640;$('practice-video').videoHeight=480;$('practice-video').currentTime=1;
 vm.runInContext('practiceStream={};practiceExercise="pushup";practiceReps=[];practiceSamples=[];practiceStartTime=0;practiceLastAnalyzeAt=-Infinity;practiceGeneration++;practiceBeginTracking(modelStub,practiceGeneration)',scope);
 function cameraTick(now){const [id,fn]=animations.entries().next().value;animations.delete(id);fn(now);}
 cameraTick(100);assert.equal(detections,1);assert.equal(vm.runInContext('practicePose[12].y',scope),scope.pushupWorld[12].y);
 cameraTick(200);assert.equal(detections,1); // Never infer the same decoded frame twice.
 $('practice-video').currentTime=1.1;cameraTick(300);assert.equal(detections,2);
 vm.runInContext('practiceGeneration++;practiceStream=null',scope);cameraTick(400);assert.equal(animations.size,0);
+scope.navigator.userAgent='Mozilla/5.0 (iPhone) AppleWebKit Safari';assert.equal(vm.runInContext('practiceNeedsCpu()',scope),true);scope.navigator.userAgent='';
+console.log('PASS: Safari CPU selection and copied canvas input');
 console.log('PASS: live mannequin updates without video callbacks; duplicate frames skipped; stopped loop exits');
 console.log('PASS: FencingAI meter/second calculations and interpolation exclusion');
 console.log('PASS: rotation easing, cue 3D validity, camera facing/fallback/denial');

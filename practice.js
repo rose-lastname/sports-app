@@ -2,6 +2,9 @@
 const practiceVideo = $('practice-video');
 const practiceCanvas = $('practice-canvas');
 const practiceCtx = practiceCanvas.getContext('2d');
+const practiceInputCanvas=document.createElement('canvas');
+const practiceInputCtx=practiceInputCanvas.getContext('2d');
+function practiceNeedsCpu(){return /iPhone|iPad|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
 const replayCanvas = $('practice-replay-canvas');
 const replayCtx = replayCanvas.getContext('2d');
 const practiceBones = [[11,12],[11,13],[13,15],[15,19],[12,14],[14,16],[16,20],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
@@ -341,7 +344,11 @@ async function practiceStart() {
     if (generation!==practiceGeneration) {stream.getTracks().forEach(track=>track.stop());return;}
     practiceStream=stream;configureCameraZoom(stream,"practice");practiceVideo.autoplay=true;practiceVideo.removeAttribute('src');practiceVideo.srcObject=stream;await practiceVideo.play();
     if(generation!==practiceGeneration)return;
+    $('practice-status').textContent='Camera ready. Loading body tracker…';
+    $('practice-pose-label').textContent='LOADING BODY TRACKER';
     const model=await setPoseMode('VIDEO');
+    if (generation!==practiceGeneration) return;
+    await model.setOptions({...(practiceNeedsCpu()?{baseOptions:{delegate:'CPU'}}:{}),minPoseDetectionConfidence:.35,minPosePresenceConfidence:.35,minTrackingConfidence:.35});
     if (generation!==practiceGeneration) return;
     if (window.MediaRecorder) {
       try {const chunks=practiceChunks;practiceRecorder=new MediaRecorder(stream);practiceRecorder.addEventListener('dataavailable',event=>{if(event.data.size)chunks.push(event.data);});practiceRecorder.start(500);} catch (_) {practiceRecorder=null;}
@@ -360,25 +367,52 @@ async function practiceStart() {
 // Camera-video callbacks can stop when the preview scrolls offscreen on phones.
 // Drive inference from the visible page instead, processing each camera timestamp once.
 function practiceBeginTracking(model,generation){
-  let lastVideoTime=-1,failures=0;
+  let lastVideoTime=-1,failures=0,frames=0,emptyFrames=0,recovering=false,recovered=practiceNeedsCpu();
+  let lastPlaybackRetry=-Infinity;
+  const active=()=>generation===practiceGeneration&&Boolean(practiceStream);
+  async function recover(){
+    if(recovering||recovered||!active())return;
+    recovering=true;recovered=true;
+    $('practice-status').textContent='Switching body tracking to compatibility mode…';
+    try{await model.setOptions({baseOptions:{delegate:'CPU'},runningMode:'VIDEO'});failures=0;}
+    catch(error){if(active())$('practice-status').textContent=`Tracker recovery failed: ${String(error.message||error).slice(0,120)}`;}
+    finally{recovering=false;}
+  }
   const onFrame=now=>{
     practiceAnimationId=null;
-    if(generation!==practiceGeneration||!practiceStream)return;
-    const ready=practiceVideo.readyState>=2&&practiceVideo.videoWidth>0;
-    if(ready&&practiceVideo.currentTime!==lastVideoTime&&now-practiceLastAnalyzeAt>=(practiceExercise==='throw'?30:70)){
+    if(!active())return;
+    if(practiceVideo.paused&&now-lastPlaybackRetry>2000){lastPlaybackRetry=now;practiceVideo.play().catch(()=>{if(active())$('practice-status').textContent='Camera playback paused. Stop and restart this set.';});}
+    const ready=practiceVideo.readyState>=2&&practiceVideo.videoWidth>0&&practiceVideo.videoHeight>0;
+    const interval=practiceNeedsCpu()?80:(practiceExercise==='throw'?30:70);
+    // Some mobile streams advance their timestamp irregularly; still sample after 500 ms.
+    if(!recovering&&ready&&(practiceVideo.currentTime!==lastVideoTime||now-practiceLastAnalyzeAt>=500)&&now-practiceLastAnalyzeAt>=interval){
       lastVideoTime=practiceVideo.currentTime;practiceLastAnalyzeAt=now;
       try{
+        const scale=Math.min(1,640/practiceVideo.videoWidth);
+        const width=Math.round(practiceVideo.videoWidth*scale),height=Math.round(practiceVideo.videoHeight*scale);
+        if(practiceInputCanvas.width!==width||practiceInputCanvas.height!==height){practiceInputCanvas.width=width;practiceInputCanvas.height=height;}
+        // A copied image avoids mobile GPU paths that fail on live video textures.
+        practiceInputCtx.drawImage(practiceVideo,0,0,width,height);
         poseTimestampMs=Math.max(poseTimestampMs+1,Math.round(now));
-        const result=model.detectForVideo(practiceVideo,poseTimestampMs);
-        practiceHandleFrame(result,now);failures=0;
+        const result=model.detectForVideo(practiceInputCanvas,poseTimestampMs);
+        frames++;failures=0;
+        const detected=Boolean(result.landmarks?.[0]?.length&&result.worldLandmarks?.[0]?.length);
+        emptyFrames=detected?0:emptyFrames+1;
+        practiceHandleFrame(result,now);
+        if(!detected){
+          $('practice-pose-label').textContent=`ANALYZING CAMERA · ${frames} FRAMES`;
+          $('practice-status').textContent=result.landmarks?.[0]?.length?'Body found in 2D; 3D joints are not available yet.':`Camera is being analyzed (${frames} frames). No person detected yet—keep your torso and hips visible in good light.`;
+          if(emptyFrames>=25&&!recovered)recover();
+        }
       }catch(error){
         failures++;
         $('practice-pose-label').textContent='TRACKING ERROR';
         $('practice-status').textContent=`Tracking could not update: ${String(error.message||error).slice(0,140)}`;
-        if(failures>=3){practiceFinish(false,'Tracking failed repeatedly. Restart the set to reload the camera.');return;}
+        if(!recovered)recover();
+        else if(failures>=3){practiceFinish(false,'Body tracking failed. Stop and restart the set; the camera recording is preserved when available.');return;}
       }
-    }
-    if(generation===practiceGeneration&&practiceStream)practiceAnimationId=requestAnimationFrame(onFrame);
+    }else if(!ready&&!recovering){$('practice-pose-label').textContent='WAITING FOR CAMERA FRAMES';}
+    if(active())practiceAnimationId=requestAnimationFrame(onFrame);
   };
   practiceAnimationId=requestAnimationFrame(onFrame);
 }
