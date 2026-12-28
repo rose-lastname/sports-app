@@ -80,3 +80,14 @@ Standard recorded analysis now defaults to **Analyze with FencingAI 3D**. The lo
 Clicking a marked throw event now stops Cue Lab playback, opens the video view, awaits the timestamp seek, clears old manual annotations, and refreshes the pose and telemetry at that frame.
 
 Recording now queues an automatic local skeleton preview after the camera closes. A progress bar shows loading and frame analysis; FencingAI submission remains an explicit paid step. Review tools keep the whole image contained, offer Expand video and Build skeleton, and show the skeleton during analyzed playback. Recorded WebM clips can use their recorded duration when the browser reports an infinite duration. Exercise counters select the better-visible body side and require repeated low-position frames before counting a complete return. Synthetic joint-position tests count five push-ups and five squats and cover low visibility and interrupted reps.
+
+
+## Real footage in Cue Lab and practice coach
+
+Cue Lab → Add video saves a real clip as a trial. Original footage and the mannequin share the video clock; play, slow playback, stepping, scrubbing and release jumps work together. Unscanned clips can still play. Build skeleton opens the local scan; return to Cue Lab for replay. FencingAI remains the source of standard-unit comparison measurements. Run it for each assigned baseline/after trial, mark release, then compare. Gaps over 0.2 seconds are not filled with distant poses in comparison curves.
+
+The practice coach now reads the active practice set instead of an unrelated review trial. It uses counted reps and timestamped tracking flags for local feedback. Optional visual conversation samples up to four JPEG stills from the completed recording, includes set measurements and six conversation messages, and submits them to the server only when Ask is pressed. It does not watch every video frame. Stills are not persisted by this app; provider data handling still applies.
+
+To enable visual conversation, set OPENAI_API_KEY in the server environment or a local .env (never commit it), optionally OPENAI_MODEL (default gpt-6.3-astra), then run PORT=8789 node server.js. No npm dependencies. The server uses the OpenAI Responses API with store:false, request size limits and a single concurrent review. GitHub Pages is static: it supports local feedback only; the conversational service needs this backend. FencingAI credentials do not enable OpenAI chat. No OpenAI key was available during implementation, so live model replies were not tested.
+
+Validation: node practice-tests.cjs; node coach-tests.cjs; node --check on changed JavaScript. Real MP4 upload, unscanned frame step and release jump were browser-tested. Physical iPhone rep counting still needs a user test.

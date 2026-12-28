@@ -28,7 +28,8 @@ function cueCoverage(trial) {
 }
 function cueReleaseFrame(trial) {
   const release = trial.events?.['ball-release'];
-  return Number.isFinite(release) ? nearestMotionFrame(cueFrames(trial), release) : null;
+  const frame=Number.isFinite(release)?nearestMotionFrame(cueFrames(trial),release):null;
+  return frame&&Math.abs(frame.time-release)<=.2?frame:null;
 }
 function cueRecord(trial) {
   const release = trial.events?.['ball-release'];
@@ -72,7 +73,7 @@ function cueDrawChart(baseline, after, showKinematics) {
   const series = [baseline, after].map(group => times.map(offset => cueMedian(group.map(trial => {
     const release = trial.events?.['ball-release'];
     const frame = Number.isFinite(release) ? nearestMotionFrame(cueFrames(trial), release + offset) : null;
-    return frame?.detected && !frame.interpolated ? frame.elbow : null;
+    return frame?.detected && !frame.interpolated && Math.abs(frame.time-(release+offset))<=.2 ? frame.elbow : null;
   }))));
   const values = series.flat().filter(Number.isFinite);
   if (!showKinematics || !values.length) {

@@ -34,9 +34,9 @@ const exampleFiles = new Set([
   'examples/quarterback-quick-pass.mp4'
 ]);
 
-function keyFromFile(filename) {
+function keyFromFile(filename, name = 'POSE_API_KEY') {
   try {
-    const line = fs.readFileSync(filename, 'utf8').split(/\r?\n/).find(row => /^\s*POSE_API_KEY\s*=/.test(row));
+    const line = fs.readFileSync(filename, 'utf8').split(/\r?\n/).find(row => new RegExp('^\\s*'+name+'\\s*=').test(row));
     return line ? line.slice(line.indexOf('=') + 1).trim().replace(/^['"]|['"]$/g, '') : '';
   } catch (_) { return ''; }
 }
@@ -86,12 +86,17 @@ function proxy(req, res, route) {
   } else upstream.end();
 }
 
+const coachKey=process.env.OPENAI_API_KEY||keyFromFile(path.join(__dirname,'.env'),'OPENAI_API_KEY');
+const coachHandler=require('./coach-api.cjs').createCoachHandler(coachKey,process.env.OPENAI_MODEL||'gpt-6.3-astra',json);
+
 const server = http.createServer((req, res) => {
   const expectedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   if (!expectedHosts.has(req.headers.host)) return json(res, 403, { detail: 'This demo only serves localhost.' });
   const origin = req.headers.origin;
   if (origin && ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(origin)) return json(res, 403, { detail: 'Cross-origin requests are blocked.' });
   const url = new URL(req.url, `http://${host}:${port}`);
+  if(url.pathname==='/api/coach/status'&&req.method==='GET')return json(res,200,{configured:Boolean(coachKey)});
+  if(url.pathname==='/api/coach')return coachHandler(req,res);
   if (url.pathname === '/api/fencing/status' && req.method === 'GET') return json(res, 200, { configured: Boolean(key) });
   if (url.pathname.startsWith('/api/fencing/')) return proxy(req, res, new URL(url.pathname.slice('/api/fencing'.length) + url.search, 'https://api.fencingai.org'));
 

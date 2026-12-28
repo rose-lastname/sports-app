@@ -439,3 +439,8 @@ body.has-expanded-video { overflow:hidden; }
 .video-panel.video-expanded .video-stage.loaded { height:calc(100dvh - 290px); min-height:200px; }
 @media(max-width:1000px){ .workspace-grid.review-mode { grid-template-areas:"video" "review" "coach"; grid-template-columns:minmax(0,1fr); } .workspace-grid.review-mode .video-panel { top:0; } .workspace-grid.review-mode .review-column { max-height:45dvh; padding:12px; border:1px solid var(--line); } .workspace-grid.review-mode .shortcut-hint { display:none; } .video-stage.loaded { height:clamp(200px,35dvh,400px); } }
 @media(max-width:520px){ .video-panel .panel-heading { padding:10px; } .review-view-actions button { font-size:10px; padding:6px 8px; } .video-panel .panel-heading .subtle-pill { max-width:120px; overflow:hidden; text-overflow:ellipsis; } .video-panel.video-expanded { inset:4px; max-height:calc(100dvh - 8px); } }
+
+/* Real footage stays visible beside its measurements without stretching. */
+.cue-footage{margin:16px 0;border-bottom:1px solid var(--line)}
+#cue-video-canvas{display:block;width:100%;max-height:42dvh;object-fit:contain;background:var(--shell)}
+#cue-video-status{font-size:12px;color:var(--muted);margin:8px 0;overflow-wrap:anywhere}

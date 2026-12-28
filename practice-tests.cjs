@@ -35,6 +35,14 @@ assert.equal(award('2026-12-31','a'),null);
 reward=award('2026-12-31','b');assert.equal(reward.earned,100);assert.equal(reward.progress.streak,1);scope.prior=reward.progress;
 reward=award('2027-01-01','c');assert.equal(reward.progress.streak,2);scope.prior=reward.progress;
 reward=award('2027-01-03','d');assert.equal(reward.progress.streak,1);assert.equal(reward.progress.best,2);assert.equal(reward.progress.points,475);
+// Realistic extension and brief occlusion should not silently discard a rep.
+function resetCounter(){vm.runInContext('practiceReps=[];practiceStage="waiting";practiceReady=false;practiceLastGoodTime=null;practiceExercise="pushup"',scope);}
+function at(time,angle){scope.seconds=time;scope.testMetric=angle===null?null:{angle,alignment:175,confidence:.9};vm.runInContext('practiceHandleExercise([],[],seconds)',scope);}
+resetCounter();at(0,145);at(.1,110);at(.18,null);at(.25,108);at(.4,145);assert.equal(vm.runInContext('practiceReps.length',scope),1);
+resetCounter();at(0,145);at(.1,110);at(.5,null);at(.6,145);assert.equal(vm.runInContext('practiceReps.length',scope),0);
+resetCounter();at(0,145);at(.1,130);at(.2,128);at(.4,145);assert.equal(vm.runInContext('practiceReps.length',scope),0);
+resetCounter();at(0,145);at(.1,110);at(.3,145);assert.equal(vm.runInContext('practiceReps.length',scope),0);
+console.log('PASS: 145-degree extension, brief gap tolerance, long-gap reset and partial-rep rejection');
 // Actual exercise geometry, including a clearer left side, must count full cycles.
 vm.runInContext('practiceBodyweightMetrics=practiceMetricsOriginal;practiceReps=[];practiceExerciseSide=null;practiceStage="waiting";practiceReady=false;practiceLastGoodTime=null',scope);
 function exercisePose(kind,bottom){
@@ -55,6 +63,10 @@ for(const kind of ['pushup','squat']){
  }
  assert.equal(vm.runInContext('practiceReps.length',scope),5,kind+' counted reps');assert.equal(vm.runInContext('practiceExerciseSide',scope),1);
 }
+scope.world=exercisePose('pushup',false);scope.image=Array.from({length:33},()=>({visibility:.95}));scope.image[27].visibility=0;scope.image[28].visibility=0;
+vm.runInContext('practiceExercise="pushup";practiceStage="waiting";practiceReady=false',scope);
+const partialBody=vm.runInContext('practiceBodyweightMetrics(world,image)',scope);assert(Number.isFinite(partialBody.angle));assert.equal(partialBody.alignment,null);
+console.log('PASS: hidden ankles do not block clear push-up rep tracking; alignment remains ungraded');
 console.log('PASS: real joint geometry counts five squats and push-ups using the visible side');
 // Throw detector rejects isolated bends, lowered-arm curls and tracking gaps.
 vm.runInContext("practiceExercise='throw';practiceReps=[];practiceLastRepAt=-Infinity;practiceResetThrow()",scope);
@@ -89,6 +101,8 @@ vm.runInContext(fs.readFileSync(require('path').join(__dirname,'cue-replay.js'),
 scope.frame={detected:true,pose:[]};scope.data={fencing:false,trial:{throwingHand:'right'}};
 assert.equal(vm.runInContext('cueReplayWorld(frame,data)',scope),null);
 assert(vm.runInContext('cueReplayMeasurementRows(frame,null,data).every(row=>row[1]===null)',scope));
+scope.knownVideoDuration=()=>4.42;scope.activeTrialId='real';scope.trials=[{id:'real',file:{name:'throw.mp4'}}];vm.runInContext("cueReplayId='real'",scope);assert.equal(vm.runInContext('cueReplayBounds()[1]',scope),4.42);assert.equal(vm.runInContext('cueReplayData().frames.length',scope),0);
+console.log('PASS: unscanned real clips retain full playback bounds');
 scope.frame={detected:true,interpolated:true,world:[]};assert.equal(vm.runInContext('cueReplayWorld(frame,data)',scope),null);
 scope.frame={detected:true,joints:[[1,2,3]]};scope.data={fencing:true,trial:{motionFencing:{names:['head']}}};scope.jointIndex=(names,name)=>names.indexOf(name);
 assert.equal(vm.runInContext('cueReplayWorld(frame,data)[0].y',scope),-2);

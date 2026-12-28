@@ -21,46 +21,58 @@ const PRACTICE_EXERCISES = {
 let practiceExerciseSide=null;
 let practiceExercise='throw', practiceReady=false, practiceLastGoodTime=null;
 function practiceExerciseInfo(){return PRACTICE_EXERCISES[practiceExercise];}
+let practiceExerciseTrackingIssue='';
 function practiceBodyweightMetrics(world,image){
+  practiceExerciseTrackingIssue='';
+  if(!world||!image){practiceExerciseTrackingIssue='Body tracking briefly lost';return null;}
   const sides=[[12,14,16,24,26,28],[11,13,15,23,25,27]];
-  if(practiceStage==='waiting'||practiceExerciseSide===null){
-    const quality=sides.map(ids=>Math.min(...(practiceExercise==='squat'?[ids[0],...ids.slice(3)]:ids).map(i=>image[i]?.visibility??0)));
+  const required=ids=>practiceExercise==='squat'?ids.slice(3):ids.slice(0,3);
+  if((practiceStage==='waiting'&&!practiceReady)||practiceExerciseSide===null){
+    const quality=sides.map(ids=>Math.min(...required(ids).map(i=>image[i]?.visibility??0)));
     practiceExerciseSide=quality[0]>=quality[1]?0:1;
   }
-  const [s,e,w,h,k,a]=sides[practiceExerciseSide];
-  const ids=practiceExercise==='squat'?[s,h,k,a]:[s,e,w,h,k,a];
-  if(ids.some(i=>!world[i]||(image[i]?.visibility??0)<.55))return null;
+  const [s,e,w,h,k,a]=sides[practiceExerciseSide],ids=required(sides[practiceExerciseSide]);
+  if(ids.some(i=>!world[i]||(image[i]?.visibility??0)<.45)){
+    practiceExerciseTrackingIssue=practiceExercise==='squat'?'Keep the near-side hip, knee and ankle visible':'Keep the near-side shoulder, elbow and wrist visible';return null;
+  }
   const angle=practiceExercise==='squat'?practiceAngle(world[h],world[k],world[a]):practiceAngle(world[s],world[e],world[w]);
-  const alignment=practiceAngle(world[s],world[h],world[a]);
-  const dy=Math.abs(world[s].y-world[h].y),distance=Math.hypot(world[s].x-world[h].x,dy,world[s].z-world[h].z);
-  const upright=distance?dy/distance:0;
-  if(practiceExercise==='squat'?upright<.5:upright>.65)return null;
+  const bodyVisible=[s,h,a].every(i=>world[i]&&(image[i]?.visibility??0)>=.55);
+  const alignment=bodyVisible?practiceAngle(world[s],world[h],world[a]):null;
+  if(world[s]&&world[h]&&(image[s]?.visibility??0)>=.45&&(image[h]?.visibility??0)>=.45){
+    const dy=Math.abs(world[s].y-world[h].y),distance=Math.hypot(world[s].x-world[h].x,dy,world[s].z-world[h].z);
+    const upright=distance?dy/distance:0;
+    if(practiceExercise==='squat'?upright<.35:upright>.8){practiceExerciseTrackingIssue=practiceExercise==='squat'?'Start standing for the squat':'Take the push-up position before starting';return null;}
+  }else if(practiceExercise==='pushup'){
+    practiceExerciseTrackingIssue='Include your hip so the tracker can recognize a push-up position';return null;
+  }
   return {angle,alignment,confidence:ids.reduce((sum,i)=>sum+image[i].visibility,0)/ids.length};
 }
 function practiceHandleExercise(world,image,seconds){
   const m=practiceBodyweightMetrics(world,image);
   if(!m||!Number.isFinite(m.angle)){
-    practiceReady=false;practiceDraft=null;practiceStage='waiting';practiceLastGoodTime=null;
-    $('practice-status').textContent='Tracking unclear. Keep the full body visible in side view; reset at the top.';return;
+    if(practiceLastGoodTime===null||seconds-practiceLastGoodTime>.35){practiceReady=false;practiceDraft=null;practiceStage='waiting';practiceExerciseSide=null;}
+    $('practice-status').textContent=`${practiceReps.length} / 5 reps · ${practiceExerciseTrackingIssue||'Tracking unclear'}${practiceReady?' · holding this rep':' · reset at the top'}`;return;
   }
-  if(practiceLastGoodTime!==null&&seconds-practiceLastGoodTime>.5){practiceReady=false;practiceDraft=null;practiceStage='waiting';}
+  if(practiceLastGoodTime!==null&&seconds-practiceLastGoodTime>.35){practiceReady=false;practiceDraft=null;practiceStage='waiting';}
   practiceLastGoodTime=seconds;
-  if(m.angle>155&&practiceStage==='waiting')practiceReady=true;
-  if(practiceReady&&m.angle<110&&practiceStage==='waiting'){
-    practiceStage='loaded';practiceDraft={started:seconds,time:seconds,minAngle:m.angle,maxAngle:m.angle,minAlignment:m.alignment,confidenceSum:m.confidence,n:1,lowFrames:1};
+  const top=140,bottom=115;
+  if(m.angle>=top&&practiceStage==='waiting')practiceReady=true;
+  if(practiceReady&&m.angle<=bottom&&practiceStage==='waiting'){
+    practiceStage='loaded';practiceDraft={started:seconds,time:seconds,minAngle:m.angle,maxAngle:m.angle,minAlignment:m.alignment,alignmentComplete:Number.isFinite(m.alignment),confidenceSum:m.confidence,n:1,lowFrames:1};
   }else if(practiceStage==='loaded'){
-    const r=practiceDraft;if(m.angle<115)r.lowFrames++;r.maxAngle=Math.max(r.maxAngle,m.angle);r.confidenceSum+=m.confidence;r.n++;
+    const r=practiceDraft;if(m.angle<=bottom+5)r.lowFrames++;r.maxAngle=Math.max(r.maxAngle,m.angle);r.confidenceSum+=m.confidence;r.n++;
     if(m.angle<r.minAngle){r.minAngle=m.angle;r.time=seconds;}
-    r.minAlignment=Math.min(r.minAlignment,m.alignment);
+    if(Number.isFinite(m.alignment))r.minAlignment=Number.isFinite(r.minAlignment)?Math.min(r.minAlignment,m.alignment):m.alignment;
+    else r.alignmentComplete=false;
     if(seconds-r.started>12){practiceReady=false;practiceStage='waiting';practiceDraft=null;}
-    else if(m.angle>155&&seconds-r.started>=.3&&r.n>=3&&r.lowFrames>=2){
+    else if(m.angle>=top&&seconds-r.started>=.15&&r.n>=3&&r.lowFrames>=2&&r.maxAngle-r.minAngle>=30){
       practiceReps.push({...r,excursion:r.maxAngle-r.minAngle,confidence:r.confidenceSum/r.n,tiltRange:0});
       practiceStage='waiting';practiceDraft=null;practiceReady=false;
       $('practice-count').innerHTML=`${practiceReps.length} / 5 <small>REPS</small>`;
       if(practiceReps.length===5){practiceFinish(true);return;}
     }
   }
-  $('practice-status').textContent=`${practiceReps.length} / 5 reps · ${practiceExerciseInfo().joint} ${m.angle.toFixed(1)}° · ${practiceStage==='loaded'?'return to the top':practiceReady?'lower comfortably':'start at the top'}`;
+  $('practice-status').textContent=`${practiceReps.length} / 5 reps · ${practiceExerciseInfo().joint} ${m.angle.toFixed(0)}° · ${practiceStage==='loaded'?'return to the top (140°)':practiceReady?'lower comfortably (115° or less)':'straighten to start (140°)'}`;
 }
 
 let practiceYaw = 0;
@@ -195,7 +207,13 @@ function practiceReplayUpdate() {
 }
 function practiceHandleFrame(result, now) {
   const image=result.landmarks?.[0],world=result.worldLandmarks?.[0],seconds=(now-practiceStartTime)/1000;
-  if (!image || !world) { practiceReady=false;practiceStage='waiting';practiceDraft=null;practiceLastGoodTime=null; practiceShowAngles(null,null);practiceDrawMannequin(practicePose);$('practice-pose-label').textContent=practicePose?'TRACKING PAUSED · LAST POSE':'WAITING FOR BODY TRACKING'; $('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`; return; }
+  if (!image || !world) {
+    practiceShowAngles(null,null);practiceDrawMannequin(practicePose);
+    $('practice-pose-label').textContent=practicePose?'TRACKING PAUSED · LAST POSE':'WAITING FOR BODY TRACKING';
+    if(practiceExercise!=='throw')practiceHandleExercise(null,null,seconds);
+    else{practiceResetThrow();$('practice-status').textContent=`${practiceReps.length} / 5 reps · keep your full body visible`;}
+    return;
+  }
   practicePose=world;
   $('practice-pose-label').textContent='LIVE ESTIMATED 3D POSE';
   practiceShowAngles(world,image);
@@ -239,7 +257,8 @@ function practiceBuildCritiques() {
   practiceCritiques=[];
   for (const [index,rep] of practiceReps.entries()) {
     if(practiceExercise!=='throw'){
-      if(rep.confidence<.75)practiceCritiques.push({time:rep.time,joint:armJoint,message:`Rep ${index+1}: tracking visibility was low. Keep the full body visible before comparing form.`});
+      if(practiceExercise==='pushup'&&rep.alignmentComplete===false)practiceCritiques.push({time:rep.time,joint:right?24:23,message:`Rep ${index+1}: counted from elbow motion, but hip/ankle visibility was insufficient for a form grade. Include the whole body to review alignment.`});
+      else if(rep.confidence<.75)practiceCritiques.push({time:rep.time,joint:armJoint,message:`Rep ${index+1}: tracking visibility was low. Keep the full body visible before comparing form.`});
       else if(practiceExercise==='pushup'&&rep.minAlignment<155)practiceCritiques.push({time:rep.time,joint:right?24:23,message:`Rep ${index+1}: shoulder–hip–ankle alignment reached ${rep.minAlignment.toFixed(1)}°. Review the hip position and try moving shoulders and hips together.`});
       continue;
     }
@@ -251,29 +270,30 @@ function practiceBuildCritiques() {
 }
 function practiceSummary() {
   const scores=practiceReps.map(rep=>{
+    if(practiceExercise==='pushup'&&rep.alignmentComplete===false)return null;
     if(practiceExercise!=='throw')return 100*(.5*practiceClamp(rep.excursion/70,0,1)+.3*(practiceExercise==='pushup'?practiceClamp((rep.minAlignment-120)/50,0,1):practiceClamp(1-Math.abs(rep.excursion-practiceReps[0].excursion)/40,0,1))+.2*rep.confidence);
     const range=practiceClamp((rep.excursion-35)/45,0,1);
     const balance=practiceClamp(1-Math.max(0,rep.tiltRange-10)/35,0,1);
     return 100*(.45*range+.35*balance+.20*rep.confidence);
   });
-  const score=scores.reduce((a,b)=>a+b,0)/scores.length;
+  const score=scores.length&&scores.every(Number.isFinite)?scores.reduce((a,b)=>a+b,0)/scores.length:null;
   practiceScore=score;
   practiceBuildCritiques();
   const result=$('practice-result');result.replaceChildren();
-  const h=document.createElement('h3');h.textContent=`Set complete · ${score.toFixed(3)} / 100`;result.append(h);
+  const h=document.createElement('h3');h.textContent=Number.isFinite(score)?`Set complete · ${Number.isFinite(score)?score.toFixed(3):'unavailable'} / 100`:'Set complete · form grade unavailable';result.append(h);
   const lead=document.createElement('p');lead.textContent=practiceCritiques.length?`${practiceCritiques.length} moment${practiceCritiques.length===1?'':'s'} to review in the replay.`:'All five counted reps met the drill’s visible range and balance checks. Review them yourself too.';result.append(lead);
   const list=document.createElement('div');list.className='practice-critique-list';
   for (const critique of practiceCritiques) { const button=document.createElement('button');button.type='button';button.textContent=`${timecode(critique.time)} · ${critique.message}`;button.disabled=!practiceBlob;button.addEventListener('click',()=>{practiceSeek(critique.time);});list.append(button); }
   result.append(list);
   if(practiceExercise!=='throw'){
-    coachMessage('assistant',{what:`${score>=85?'Great job.':'Set finished—keep practicing.'} ${practiceExerciseInfo().name}: ${score.toFixed(3)} / 100 on the visible-movement rubric.`,where:practiceCritiques[0]?.message||'No review flag passed the current checks.',why:'This heuristic uses joint excursion, tracking visibility, and push-up body alignment or squat range consistency. It is not a validated form grade.',how:practiceExerciseInfo().hint,resources:[{type:'Technique',title:practiceExerciseInfo().name+' instruction',url:practiceExerciseInfo().source}]});
+    coachMessage('assistant',{what:Number.isFinite(score)?`${score>=85?'Great job.':'Set finished—keep practicing.'} ${practiceExerciseInfo().name}: ${score.toFixed(3)} / 100 on the visible-movement rubric.`:`Five ${practiceExerciseInfo().name.toLowerCase()} reps counted. Form grade unavailable because body alignment was not consistently visible.`,where:practiceCritiques[0]?.message||'No review flag passed the current checks.',why:'This heuristic uses joint excursion, tracking visibility, and push-up body alignment or squat range consistency. It is not a validated form grade.',how:practiceExerciseInfo().hint,resources:[{type:'Technique',title:practiceExerciseInfo().name+' instruction',url:practiceExerciseInfo().source}]});
     for(const c of practiceCritiques)coachMessage('assistant',{what:'Review this rep',where:c.message,why:'Camera perspective and occlusion can affect these estimated joint angles.',how:'Replay this moment slowly, then repeat a comfortable controlled rep.',practiceTime:c.time});
     return;
   }
   const first=practiceCritiques[0];
   const reaction=score>=85?'Great job on this set.':score>=65?'Solid set; there is one area to sharpen.':'Good effort. Let’s clean up the next set.';
   if (typeof coachMessage==='function') coachMessage('assistant',{
-    what:`${reaction} Drill score ${score.toFixed(3)} / 100 across five counted reps.`,
+    what:`${reaction} Drill score ${Number.isFinite(score)?score.toFixed(3):'unavailable'} / 100 across five counted reps.`,
     where:first?`${timecode(first.time)} · ${first.message}`:'No specific review moment passed the current flags.',
     why:'This score combines elbow movement range, estimated torso lean consistency, and joint visibility. It is not a validated form grade.',
     how:first?.message.includes('visibility')?'Move the camera back, keep the full arm visible, and repeat the set.':first?.message.includes('torso')?'Try a balanced finish, then repeat the same five-rep set.':'Try smooth, comfortable shadow throws and compare the next set.',

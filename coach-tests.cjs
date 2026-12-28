@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const {validate,createCoachHandler}=require('./coach-api.cjs');
+const body={question:'What can I improve?',context:{exercise:'pushup'},frames:[{time:1.2,image:'data:image/jpeg;base64,AAAA'}]};
+assert.equal(validate(body),body);
+assert.throws(()=>validate({...body,frames:[{time:1,image:'https://example.com/image.jpg'}]}));
+assert.throws(()=>validate({...body,frames:[{time:-1,image:body.frames[0].image}]}));
+assert.throws(()=>validate({...body,frames:Array(5).fill(body.frames[0])}));
+assert.throws(()=>validate({...body,context:{text:'x'.repeat(30001)}}));
+let reply;const handler=createCoachHandler('', 'test',(res,status,value)=>{reply={status,value}});
+(async()=>{await handler({method:'POST',headers:{'x-throwlab-request':'1'}},{});assert.equal(reply.status,503);
+await handler({method:'POST',headers:{}},{});assert.equal(reply.status,403);
+console.log('PASS: coach rejects external images, invalid timestamps, excess payloads and missing configuration');})();

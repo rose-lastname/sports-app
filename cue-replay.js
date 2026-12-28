@@ -56,7 +56,21 @@ function cueReplayMeasurementRows(frame,previous,data){
   rows.push(['Wrist height',valid(wrist)?wrist[1]:null,' m'],['Pelvis height',valid(pelvis)?pelvis[1]:null,' m'],['Pelvis displacement',valid(pelvis)&&valid(initial)?Math.hypot(...pelvis.map((v,i)=>v-initial[i])):null,' m'],['Foot separation',valid(leftFoot)&&valid(rightFoot)?Math.hypot(leftFoot[0]-rightFoot[0],leftFoot[2]-rightFoot[2]):null,' m']);
   return rows;
 }
+function cueReplayBounds(){
+  const data=cueReplayData();
+  return [0,cueReplayId===activeTrialId?knownVideoDuration():(data.trial?.source?.duration||data.frames.at(-1)?.time||0)];
+}
+function cueDrawVideo(){
+  const canvas=$('cue-video-canvas'),ctx=canvas.getContext('2d');
+  if(cueReplayId===activeTrialId&&video.readyState>=2){
+    const ratio=video.videoHeight/video.videoWidth;
+    if(Number.isFinite(ratio)&&ratio>0){const height=Math.round(640*ratio);if(canvas.height!==height)canvas.height=height;}
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    $('cue-video-status').textContent=cueReplayTrial()?.file?.name||'Recorded trial';
+  }else{ctx.clearRect(0,0,canvas.width,canvas.height);$('cue-video-status').textContent=cueReplayTrial()?'Loading video…':'Add a video to begin.';}
+}
 function cueReplayDraw(){
+  cueDrawVideo();
   const data=cueReplayData(),frames=data.frames;
   let index=0;
   // Binary search avoids rescanning a long trial on every animation frame.
@@ -74,10 +88,10 @@ function cueReplayDraw(){
     const item=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=Number.isFinite(value)?`${value.toFixed(1)}${unit}`:'—';item.append(dt,dd);metrics.append(item);
   }
   $('cue-replay-time').textContent=timecode(cueReplayTime);
-  const start=frames[0]?.time||0,end=frames.at(-1)?.time||0;
+  const [start,end]=cueReplayBounds();
   $('cue-replay-timeline').value=end>start?Math.round((cueReplayTime-start)/(end-start)*1000):0;
 }
-function cueReplayPause(){if(cueReplayId===activeTrialId)video.pause();if(cueReplayAnimation!==null)cancelAnimationFrame(cueReplayAnimation);cueReplayAnimation=null;cueReplayLast=null;$('cue-replay-play').textContent='Play 3D';}
+function cueReplayPause(){if(cueReplayId===activeTrialId)video.pause();if(cueReplayAnimation!==null)cancelAnimationFrame(cueReplayAnimation);cueReplayAnimation=null;cueReplayLast=null;$('cue-replay-play').textContent='Play video + pose';}
 function cueReplayRefresh(){
   if($('cue-panel').hidden)return;
   const select=$('cue-replay-trial'),old=cueReplayId;select.replaceChildren();
@@ -89,31 +103,33 @@ function cueReplayRefresh(){
   const data=cueReplayData(),has3d=data.fencing||data.frames.some(f=>f.world);
   if(old!==cueReplayId){cueReplayPause();cueReplayTime=data.frames[0]?.time||0;}
   $('cue-replay-source').textContent=data.fencing?'FencingAI 3D · meters · recorded trial':has3d?'Local mannequin preview · run FencingAI 3D for measurements in standard units':data.trial?'No 3D pose yet for this trial.':'Load a throw to start.';
-  for(const id of ['play','back','forward','timeline'])$('cue-replay-'+id).disabled=!has3d;
-  $('cue-replay-release').disabled=!has3d||!Number.isFinite(data.trial?.events?.['ball-release']);
+  for(const id of ['play','back','forward','timeline'])$('cue-replay-'+id).disabled=!data.trial||analysisBusy;
+  $('cue-replay-release').disabled=!data.trial||!Number.isFinite(data.trial?.events?.['ball-release']);
   $('cue-replay-analyze').disabled=!data.trial||analysisBusy;
-  select.disabled=!trials.length;cueReplayDraw();
+  $('cue-scan').disabled=!data.trial||analysisBusy;
+  $('cue-mark-release').disabled=!data.trial||analysisBusy;
+  select.disabled=!trials.length||analysisBusy;cueReplayDraw();
 }
 $('cue-replay-trial').addEventListener('change',()=>{cueReplayPause();cueReplayId=$('cue-replay-trial').value;cueReplayTime=cueReplayData().frames[0]?.time||0;const trial=cueReplayTrial();if(trial&&trial.id!==activeTrialId&&!analysisBusy){switchingTrialId=trial.id;pendingSource=trial.source;loadVideo(trial.file);activateWorkspaceTab('cue');}cueReplayRefresh();});
 $('cue-replay-play').addEventListener('click',()=>{
   if(cueReplayAnimation!==null){cueReplayPause();return;}
-  const frames=cueReplayData().frames;if(!frames.length)return;
-  if(cueReplayTime>=frames.at(-1).time)cueReplayTime=frames[0].time;
-  $('cue-replay-play').textContent='Pause 3D';
+  const [start,end]=cueReplayBounds();if(!end)return;
+  if(cueReplayTime>=end)cueReplayTime=start;
+  $('cue-replay-play').textContent='Pause';
   const linked=cueReplayId===activeTrialId&&video.readyState>=2;
   if(linked){video.currentTime=cueReplayTime;video.playbackRate=Number($('cue-replay-speed').value);video.play().catch(()=>cueReplayPause());}
   function tick(now){
     if($('cue-panel').hidden||(linked&&video.paused)){cueReplayPause();return;}
     if(linked)cueReplayTime=video.currentTime;
     else if(cueReplayLast!==null)cueReplayTime+=Math.min(now-cueReplayLast,100)/1000*Number($('cue-replay-speed').value);
-    cueReplayLast=now;cueReplayTime=Math.min(cueReplayTime,frames.at(-1).time);cueReplayDraw();
-    if(cueReplayTime>=frames.at(-1).time){cueReplayPause();return;}
+    cueReplayLast=now;cueReplayTime=Math.min(cueReplayTime,end);cueReplayDraw();
+    if(cueReplayTime>=end){cueReplayPause();return;}
     cueReplayAnimation=requestAnimationFrame(tick);
   }
   cueReplayAnimation=requestAnimationFrame(tick);
 });
-$('cue-replay-timeline').addEventListener('input',()=>{cueReplayPause();const frames=cueReplayData().frames;cueReplayTime=(frames[0]?.time||0)+Number($('cue-replay-timeline').value)/1000*((frames.at(-1)?.time||0)-(frames[0]?.time||0));if(cueReplayId===activeTrialId&&video.readyState>=2)video.currentTime=cueReplayTime;cueReplayDraw();});
-for(const [id,step] of [['back',-1],['forward',1]])$('cue-replay-'+id).addEventListener('click',()=>{cueReplayPause();const frames=cueReplayData().frames;const next=step>0?frames.find(f=>f.time>cueReplayTime+.0001):frames.findLast(f=>f.time<cueReplayTime-.0001);if(next)cueReplayTime=next.time;if(cueReplayId===activeTrialId&&video.readyState>=2)video.currentTime=cueReplayTime;cueReplayDraw();});
+$('cue-replay-timeline').addEventListener('input',()=>{cueReplayPause();const [start,end]=cueReplayBounds();cueReplayTime=start+Number($('cue-replay-timeline').value)/1000*(end-start);if(cueReplayId===activeTrialId&&video.readyState>=2)video.currentTime=cueReplayTime;cueReplayDraw();});
+for(const [id,step] of [['back',-1],['forward',1]])$('cue-replay-'+id).addEventListener('click',()=>{cueReplayPause();const frames=cueReplayData().frames;const next=step>0?frames.find(f=>f.time>cueReplayTime+.0001):frames.findLast(f=>f.time<cueReplayTime-.0001);cueReplayTime=next?next.time:Math.max(0,Math.min(cueReplayBounds()[1],cueReplayTime+step/(Number(cueReplayTrial()?.frameRate)||30)));if(cueReplayId===activeTrialId&&video.readyState>=2)video.currentTime=cueReplayTime;cueReplayDraw();});
 $('cue-replay-release').addEventListener('click',()=>{cueReplayPause();const t=cueReplayTrial()?.events?.['ball-release'];if(Number.isFinite(t))cueReplayTime=t;if(cueReplayId===activeTrialId&&video.readyState>=2)video.currentTime=cueReplayTime;cueReplayDraw();});
 const cueReplayOrbit=createMannequinOrbit(cueReplayCanvas,cueReplayDraw,angle=>cueReplayYaw=angle);
 $('cue-replay-view').addEventListener('change',()=>cueReplayOrbit.turnTo(Number($('cue-replay-view').value)));
@@ -132,3 +148,18 @@ $('cue-replay-speed').addEventListener('change',()=>{if(cueReplayId===activeTria
 video.addEventListener('timeupdate',()=>{if(!$('cue-panel').hidden&&cueReplayId===activeTrialId&&cueReplayAnimation===null){cueReplayTime=video.currentTime;cueReplayDraw();}});
 
 video.addEventListener('loadedmetadata',()=>{if(!$('cue-panel').hidden&&cueReplayId===activeTrialId){video.currentTime=cueReplayTime;cueReplayDraw();}});
+
+video.addEventListener('seeked',()=>{if(!$('cue-panel').hidden)cueReplayDraw();});
+$('cue-upload').addEventListener('click',()=>{if(!analysisBusy)$('cue-file').click();});
+$('cue-file').addEventListener('change',event=>{
+  const file=event.target.files[0];event.target.value='';if(!file||analysisBusy)return;
+  cueReplayPause();cueReplayId=null;pendingSource=null;loadVideo(file);cueReplayId=activeTrialId;cueReplayTime=0;activateWorkspaceTab('cue');cueReplayRefresh();
+});
+$('cue-scan').addEventListener('click',async()=>{
+  if(analysisBusy||cueReplayId!==activeTrialId)return;
+  cueReplayPause();activateWorkspaceTab('motion');await scanFullVideo();snapshotActiveTrial();
+});
+$('cue-mark-release').addEventListener('click',()=>{
+  if(analysisBusy||cueReplayId!==activeTrialId)return;
+  state.events['ball-release']=cueReplayTime;renderEvents();saveReview();snapshotActiveTrial();cueRender();cueReplayRefresh();notify('Ball Release marked at '+timecode(cueReplayTime));
+});
